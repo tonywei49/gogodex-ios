@@ -1,0 +1,496 @@
+// FILE: claude-session-store.js
+// Purpose: Read-only view of the local Claude Code sessions in ~/.claude/projects, shaped like Codex
+//          threads and turns so the phone can browse Claude conversations next to Codex ones.
+//          Claude Code writes one JSONL transcript per session; this store reads those files
+//          directly (no Claude process is started) and never writes to them.
+// Layer: Bridge helper
+// Exports: createClaudeSessionStore, isClaudeThreadId, CLAUDE_THREAD_ID_PREFIX,
+//          CLAUDE_READ_ONLY_MESSAGE
+// Depends on: fs, os, path, readline
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const readline = require("readline");
+
+const CLAUDE_THREAD_ID_PREFIX = "claude-";
+const CLAUDE_PROVIDER = "claude";
+const HEAD_BYTES = 256 * 1024;
+const TAIL_BYTES = 256 * 1024;
+const DEFAULT_MAX_THREADS = 200;
+const MAX_TITLE_LENGTH = 80;
+const MAX_PREVIEW_LENGTH = 160;
+const MAX_PARSED_SESSIONS_CACHED = 4;
+const MAX_TOOL_SUMMARY_LENGTH = 160;
+// Claude Desktop runs throwaway agent work in scratch folders; those are not projects people browse.
+const HIDDEN_CWD_PATTERN = /\/Library\/Application Support\/Claude\/|\/scratch-workspaces\//;
+
+// Deliberately free of "not found" wording: the iOS app must not read it as a deleted thread.
+const CLAUDE_READ_ONLY_MESSAGE =
+  "Claude Code conversations are read-only in this version of Gogodex. Continue this chat in Claude Code on your Mac. "
+  + "這個 Claude Code 對話目前只能在手機上查看，請在 Mac 上的 Claude Code 繼續。";
+
+function isClaudeThreadId(value) {
+  return typeof value === "string" && value.startsWith(CLAUDE_THREAD_ID_PREFIX) && value.length > CLAUDE_THREAD_ID_PREFIX.length;
+}
+
+function toThreadId(sessionId) {
+  return `${CLAUDE_THREAD_ID_PREFIX}${sessionId}`;
+}
+
+function toSessionId(threadId) {
+  return isClaudeThreadId(threadId) ? threadId.slice(CLAUDE_THREAD_ID_PREFIX.length) : "";
+}
+
+function safeParse(line) {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+}
+
+function toUnixSeconds(value) {
+  const millis = typeof value === "number" ? value : Date.parse(value || "");
+  return Number.isFinite(millis) ? Math.floor(millis / 1000) : null;
+}
+
+function truncate(text, maxLength) {
+  const singleLine = String(text || "").replace(/\s+/g, " ").trim();
+  return singleLine.length > maxLength ? `${singleLine.slice(0, maxLength - 1)}…` : singleLine;
+}
+
+// Slash commands are stored as tagged text; show them the way the user typed them.
+function cleanCommandText(text) {
+  const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(text)?.[1]?.trim();
+  if (!name) {
+    return text;
+  }
+  const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1]?.trim();
+  return args ? `${name} ${args}` : name;
+}
+
+// Returns the prompt text of a real user turn, or "" for tool results, meta and command output.
+function readUserPromptText(record) {
+  if (record?.type !== "user" || record.isMeta || record.isSidechain || record.isCompactSummary
+    || record.isVisibleInTranscriptOnly) {
+    return "";
+  }
+  const content = record.message?.content;
+  let text = "";
+  if (typeof content === "string") {
+    text = content;
+  } else if (Array.isArray(content)) {
+    if (content.some((block) => block?.type === "tool_result")) {
+      return "";
+    }
+    const parts = [];
+    for (const block of content) {
+      if (block?.type === "text" && typeof block.text === "string") {
+        parts.push(block.text);
+      } else if (block?.type === "image") {
+        parts.push("[image]");
+      }
+    }
+    text = parts.join("\n");
+  }
+  text = text.trim();
+  if (!text || /^<local-command-(stdout|stderr|caveat)>/.test(text)) {
+    return "";
+  }
+  return cleanCommandText(text).trim();
+}
+
+function describeToolUse(name, input = {}) {
+  const pick = (...keys) => keys.map((key) => input?.[key]).find((value) => typeof value === "string" && value.trim());
+  let summary;
+  switch (name) {
+    case "Bash":
+      summary = pick("command") || "Bash";
+      break;
+    case "Read":
+    case "Edit":
+    case "Write":
+    case "MultiEdit":
+    case "NotebookEdit":
+      summary = `${name} ${pick("file_path", "notebook_path") || ""}`;
+      break;
+    case "Grep":
+    case "Glob":
+      summary = `${name} ${pick("pattern") || ""}`;
+      break;
+    case "WebFetch":
+      summary = `WebFetch ${pick("url") || ""}`;
+      break;
+    case "WebSearch":
+      summary = `WebSearch ${pick("query") || ""}`;
+      break;
+    case "Agent":
+    case "Task":
+      summary = `Agent ${pick("description") || ""}`;
+      break;
+    default: {
+      const mcpMatch = /^mcp__(.+?)__(.+)$/.exec(name || "");
+      summary = mcpMatch ? `${mcpMatch[2]} (MCP)` : (name || "tool");
+    }
+  }
+  return truncate(summary, MAX_TOOL_SUMMARY_LENGTH);
+}
+
+// Turns Claude transcript records into Codex-shaped turns (oldest first), one record at a time so
+// huge transcripts never sit in memory as raw records.
+function createTurnBuilder() {
+  const turns = [];
+  const toolItemsById = new Map();
+  let currentTurn = null;
+  let lastItem = null;
+
+  const ensureTurn = (record) => {
+    if (!currentTurn) {
+      currentTurn = {
+        id: record.uuid || `turn-${turns.length}`,
+        status: "completed",
+        createdAt: toUnixSeconds(record.timestamp),
+        items: [],
+      };
+      turns.push(currentTurn);
+    }
+    return currentTurn;
+  };
+
+  function add(record) {
+    if (!record || record.isSidechain) {
+      return;
+    }
+    if (record.type === "user") {
+      const content = record.message?.content;
+      if (Array.isArray(content)) {
+        for (const block of content) {
+          if (block?.type === "tool_result") {
+            const toolItem = toolItemsById.get(block.tool_use_id);
+            if (toolItem) {
+              toolItem.status = block.is_error ? "failed" : "completed";
+            }
+          }
+        }
+      }
+      const prompt = readUserPromptText(record);
+      if (!prompt) {
+        return;
+      }
+      currentTurn = null;
+      const turn = ensureTurn(record);
+      lastItem = {
+        type: "userMessage",
+        id: record.uuid || `${turn.id}-user`,
+        content: [{ type: "text", text: prompt }],
+        createdAt: toUnixSeconds(record.timestamp),
+      };
+      turn.items.push(lastItem);
+      return;
+    }
+
+    if (record.type !== "assistant" || !Array.isArray(record.message?.content)) {
+      return;
+    }
+    const turn = ensureTurn(record);
+    const createdAt = toUnixSeconds(record.timestamp);
+    record.message.content.forEach((block, index) => {
+      const itemId = `${record.uuid || turn.id}-${index}`;
+      if (block?.type === "text" && typeof block.text === "string" && block.text.trim()) {
+        // Claude streams one block per record; join consecutive text blocks into one message.
+        if (lastItem?.type === "agentMessage") {
+          lastItem.text = `${lastItem.text}\n\n${block.text.trim()}`;
+          return;
+        }
+        lastItem = { type: "agentMessage", id: itemId, text: block.text.trim(), createdAt };
+        turn.items.push(lastItem);
+      } else if (block?.type === "thinking" && typeof block.thinking === "string" && block.thinking.trim()) {
+        lastItem = { type: "reasoning", id: itemId, summary: [], content: [block.thinking.trim()], createdAt };
+        turn.items.push(lastItem);
+      } else if (block?.type === "tool_use") {
+        lastItem = {
+          type: "commandExecution",
+          id: block.id || itemId,
+          command: describeToolUse(block.name, block.input),
+          status: "completed",
+          createdAt,
+        };
+        if (block.id) {
+          toolItemsById.set(block.id, lastItem);
+        }
+        turn.items.push(lastItem);
+      }
+    });
+  }
+
+  return {
+    add,
+    finish: () => turns.filter((turn) => turn.items.length > 0),
+  };
+}
+
+function buildTurns(records) {
+  const builder = createTurnBuilder();
+  records.forEach((record) => builder.add(record));
+  return builder.finish();
+}
+
+function readChunk(fileSystem, filePath, start, length) {
+  const handle = fileSystem.openSync(filePath, "r");
+  try {
+    const buffer = Buffer.alloc(length);
+    const bytesRead = fileSystem.readSync(handle, buffer, 0, length, start);
+    return buffer.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    fileSystem.closeSync(handle);
+  }
+}
+
+// Reads only the head and tail of a transcript: enough for the listing without loading 50 MB files.
+function summarizeSessionFile(fileSystem, filePath, stat) {
+  const sessionId = path.basename(filePath, ".jsonl");
+  const headText = readChunk(fileSystem, filePath, 0, Math.min(HEAD_BYTES, stat.size));
+  const headLines = headText.split("\n");
+  if (stat.size > HEAD_BYTES) {
+    headLines.pop();
+  }
+
+  let cwd = "";
+  let createdAt = null;
+  let firstPrompt = "";
+  for (const line of headLines) {
+    const record = safeParse(line);
+    if (!record) {
+      continue;
+    }
+    if (!cwd && typeof record.cwd === "string") {
+      cwd = record.cwd;
+    }
+    if (createdAt == null && record.timestamp) {
+      createdAt = toUnixSeconds(record.timestamp);
+    }
+    if (!firstPrompt) {
+      firstPrompt = readUserPromptText(record);
+    }
+    if (cwd && createdAt != null && firstPrompt) {
+      break;
+    }
+  }
+
+  let customTitle = "";
+  let lastPrompt = "";
+  if (stat.size > 0) {
+    const tailStart = Math.max(0, stat.size - TAIL_BYTES);
+    const tailLines = readChunk(fileSystem, filePath, tailStart, stat.size - tailStart).split("\n");
+    if (tailStart > 0) {
+      tailLines.shift();
+    }
+    for (let index = tailLines.length - 1; index >= 0 && (!customTitle || !lastPrompt); index -= 1) {
+      const line = tailLines[index];
+      if (!customTitle && line.includes('"custom-title"')) {
+        const record = safeParse(line);
+        if (record?.type === "custom-title" && typeof record.customTitle === "string") {
+          customTitle = record.customTitle.trim();
+        }
+      } else if (!lastPrompt && line.includes('"type":"user"')) {
+        lastPrompt = readUserPromptText(safeParse(line));
+      }
+    }
+  }
+
+  if (!cwd || !firstPrompt) {
+    return null;
+  }
+  return {
+    sessionId,
+    filePath,
+    cwd,
+    title: truncate(customTitle || firstPrompt, MAX_TITLE_LENGTH),
+    preview: truncate(lastPrompt || firstPrompt, MAX_PREVIEW_LENGTH),
+    createdAt: createdAt ?? toUnixSeconds(stat.birthtimeMs) ?? toUnixSeconds(stat.mtimeMs),
+    updatedAt: toUnixSeconds(stat.mtimeMs),
+  };
+}
+
+function toThreadObject(summary) {
+  return {
+    id: toThreadId(summary.sessionId),
+    title: summary.title,
+    name: summary.title,
+    preview: summary.preview,
+    createdAt: summary.createdAt,
+    updatedAt: summary.updatedAt,
+    cwd: summary.cwd,
+    modelProvider: "anthropic",
+    metadata: {
+      provider: CLAUDE_PROVIDER,
+      readOnly: true,
+      claudeSessionId: summary.sessionId,
+    },
+  };
+}
+
+function createClaudeSessionStore({
+  projectsDir = path.join(os.homedir(), ".claude", "projects"),
+  fileSystem = fs,
+  maxThreads = DEFAULT_MAX_THREADS,
+  logger = console,
+  logPrefix = "[remodex]",
+} = {}) {
+  // filePath -> { mtimeMs, size, summary }
+  const summaryCache = new Map();
+  // sessionId -> { mtimeMs, size, turns }
+  const parsedSessions = new Map();
+
+  function listSessionFiles() {
+    let projectDirs = [];
+    try {
+      projectDirs = fileSystem.readdirSync(projectsDir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    const files = [];
+    for (const entry of projectDirs) {
+      if (!entry.isDirectory()) {
+        continue;
+      }
+      const dirPath = path.join(projectsDir, entry.name);
+      let names = [];
+      try {
+        names = fileSystem.readdirSync(dirPath);
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        if (name.endsWith(".jsonl")) {
+          files.push(path.join(dirPath, name));
+        }
+      }
+    }
+    return files;
+  }
+
+  function readSummaries() {
+    const seen = new Set();
+    const summaries = [];
+    for (const filePath of listSessionFiles()) {
+      seen.add(filePath);
+      let stat;
+      try {
+        stat = fileSystem.statSync(filePath);
+      } catch {
+        continue;
+      }
+      const cached = summaryCache.get(filePath);
+      let summary = cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size ? cached.summary : undefined;
+      if (summary === undefined) {
+        try {
+          summary = summarizeSessionFile(fileSystem, filePath, stat);
+        } catch (error) {
+          logger.warn(`${logPrefix}[claude] could not read a session file: ${error?.message || error}`);
+          summary = null;
+        }
+        summaryCache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
+      }
+      if (summary && !HIDDEN_CWD_PATTERN.test(summary.cwd)) {
+        summaries.push(summary);
+      }
+    }
+    for (const filePath of summaryCache.keys()) {
+      if (!seen.has(filePath)) {
+        summaryCache.delete(filePath);
+      }
+    }
+    summaries.sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
+    return summaries;
+  }
+
+  // Newest Claude sessions as Codex-shaped thread objects.
+  function listThreads() {
+    return readSummaries().slice(0, maxThreads).map(toThreadObject);
+  }
+
+  function findSummary(threadId) {
+    const sessionId = toSessionId(threadId);
+    if (!sessionId) {
+      return null;
+    }
+    for (const entry of summaryCache.values()) {
+      if (entry.summary?.sessionId === sessionId) {
+        return entry.summary;
+      }
+    }
+    return readSummaries().find((summary) => summary.sessionId === sessionId) || null;
+  }
+
+  async function readTurns(summary) {
+    const stat = fileSystem.statSync(summary.filePath);
+    const cached = parsedSessions.get(summary.sessionId);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached.turns;
+    }
+    const builder = createTurnBuilder();
+    const input = fileSystem.createReadStream(summary.filePath, { encoding: "utf8" });
+    const lines = readline.createInterface({ input, crlfDelay: Infinity });
+    for await (const line of lines) {
+      // Skip bulky bookkeeping records without parsing them.
+      if (!line.startsWith('{"') || (!line.includes('"type":"user"') && !line.includes('"type":"assistant"'))) {
+        continue;
+      }
+      builder.add(safeParse(line));
+    }
+    const turns = builder.finish();
+    parsedSessions.delete(summary.sessionId);
+    parsedSessions.set(summary.sessionId, { mtimeMs: stat.mtimeMs, size: stat.size, turns });
+    while (parsedSessions.size > MAX_PARSED_SESSIONS_CACHED) {
+      parsedSessions.delete(parsedSessions.keys().next().value);
+    }
+    return turns;
+  }
+
+  function requireSummary(threadId) {
+    const summary = findSummary(threadId);
+    if (!summary) {
+      const error = new Error("This Claude Code conversation is no longer on your Mac.");
+      error.code = "claude_session_missing";
+      throw error;
+    }
+    return summary;
+  }
+
+  async function readThread(threadId, { includeTurns = false } = {}) {
+    const summary = requireSummary(threadId);
+    const thread = toThreadObject(summary);
+    if (includeTurns) {
+      thread.turns = await readTurns(summary);
+    }
+    return thread;
+  }
+
+  // Pages turns like Codex thread/turns/list; the cursor is the number of turns already returned.
+  async function listTurns(threadId, { limit, cursor, sortDirection = "desc" } = {}) {
+    const summary = requireSummary(threadId);
+    const turns = await readTurns(summary);
+    const ordered = sortDirection === "asc" ? turns : [...turns].reverse();
+    const offset = Math.max(0, Number.parseInt(cursor, 10) || 0);
+    const pageSize = Number.isInteger(limit) && limit > 0 ? limit : ordered.length;
+    const data = ordered.slice(offset, offset + pageSize);
+    const nextOffset = offset + data.length;
+    return { data, nextCursor: nextOffset < ordered.length ? String(nextOffset) : null };
+  }
+
+  return {
+    listThreads,
+    listTurns,
+    readThread,
+  };
+}
+
+module.exports = {
+  buildTurns,
+  CLAUDE_READ_ONLY_MESSAGE,
+  CLAUDE_THREAD_ID_PREFIX,
+  createClaudeSessionStore,
+  isClaudeThreadId,
+};

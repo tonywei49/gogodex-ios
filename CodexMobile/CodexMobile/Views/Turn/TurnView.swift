@@ -1397,102 +1397,108 @@ struct TurnView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            TurnComposerHostView(
-                viewModel: viewModel,
-                codex: codex,
-                thread: currentThread,
-                activeTurnID: activeTurnID,
-                isThreadRunning: isThreadRunning,
-                isEmptyThread: isEmptyThread,
-                isWorktreeProject: isWorktreeProject,
-                canForkLocally: WorktreeFlowCoordinator.localForkProjectPath(
-                    for: currentThread,
-                    localCheckoutPath: viewModel.gitLocalCheckoutPath
-                ) != nil,
-                isInputFocused: $isInputFocused,
-                orderedModelOptions: orderedModelOptions,
-                selectedModelTitle: selectedModelTitle,
-                reasoningDisplayOptions: reasoningDisplayOptions,
-                showsGitControls: showsGitControls && viewModel.isGitRepositoryInitialized,
-                isGitBranchSelectorEnabled: viewModel.isGitRepositoryInitialized && canRunGitAction(
+            if currentThread.isClaudeSession {
+                // Claude Code conversations are read-only on the phone for now.
+                ClaudeReadOnlyNoticeCard()
+                    .padding(.horizontal, 12)
+            } else {
+                TurnComposerHostView(
+                    viewModel: viewModel,
+                    codex: codex,
+                    thread: currentThread,
+                    activeTurnID: activeTurnID,
                     isThreadRunning: isThreadRunning,
-                    gitWorkingDirectory: gitWorkingDirectory
-                ),
-                onSelectGitBranch: { branch in
-                    guard canRunGitAction(
+                    isEmptyThread: isEmptyThread,
+                    isWorktreeProject: isWorktreeProject,
+                    canForkLocally: WorktreeFlowCoordinator.localForkProjectPath(
+                        for: currentThread,
+                        localCheckoutPath: viewModel.gitLocalCheckoutPath
+                    ) != nil,
+                    isInputFocused: $isInputFocused,
+                    orderedModelOptions: orderedModelOptions,
+                    selectedModelTitle: selectedModelTitle,
+                    reasoningDisplayOptions: reasoningDisplayOptions,
+                    showsGitControls: showsGitControls && viewModel.isGitRepositoryInitialized,
+                    isGitBranchSelectorEnabled: viewModel.isGitRepositoryInitialized && canRunGitAction(
                         isThreadRunning: isThreadRunning,
                         gitWorkingDirectory: gitWorkingDirectory
-                    ) else { return }
+                    ),
+                    onSelectGitBranch: { branch in
+                        guard canRunGitAction(
+                            isThreadRunning: isThreadRunning,
+                            gitWorkingDirectory: gitWorkingDirectory
+                        ) else { return }
 
-                    if let worktreePath = viewModel.worktreePathForCheckedOutElsewhereBranch(branch) {
-                        if let normalizedWorktreePath = CodexThreadStartProjectBinding.normalizedProjectPath(worktreePath) {
-                            let resolvedWorktreePath = TurnWorktreeRouting.canonicalProjectPath(normalizedWorktreePath)
-                                ?? normalizedWorktreePath
-                            if TurnWorktreeRouting.comparableProjectPath(currentThread.normalizedProjectPath) == resolvedWorktreePath {
-                                return
+                        if let worktreePath = viewModel.worktreePathForCheckedOutElsewhereBranch(branch) {
+                            if let normalizedWorktreePath = CodexThreadStartProjectBinding.normalizedProjectPath(worktreePath) {
+                                let resolvedWorktreePath = TurnWorktreeRouting.canonicalProjectPath(normalizedWorktreePath)
+                                    ?? normalizedWorktreePath
+                                if TurnWorktreeRouting.comparableProjectPath(currentThread.normalizedProjectPath) == resolvedWorktreePath {
+                                    return
+                                }
                             }
+
+                            let existingThread = WorktreeFlowCoordinator.liveThreadForCheckedOutElsewhereBranch(
+                                projectPath: worktreePath,
+                                codex: codex,
+                                currentThread: currentThread
+                            )
+                            checkedOutElsewhereAlert = CheckedOutElsewhereAlert(
+                                branch: branch,
+                                threadID: existingThread?.id
+                            )
+                            return
                         }
 
-                        let existingThread = WorktreeFlowCoordinator.liveThreadForCheckedOutElsewhereBranch(
-                            projectPath: worktreePath,
+                        viewModel.requestSwitchGitBranch(
+                            to: branch,
                             codex: codex,
-                            currentThread: currentThread
+                            workingDirectory: gitWorkingDirectory,
+                            threadID: thread.id,
+                            activeTurnID: activeTurnID
                         )
-                        checkedOutElsewhereAlert = CheckedOutElsewhereAlert(
-                            branch: branch,
-                            threadID: existingThread?.id
+                    },
+                    onCreateGitBranch: { branchName in
+                        guard canRunGitAction(
+                            isThreadRunning: isThreadRunning,
+                            gitWorkingDirectory: gitWorkingDirectory
+                        ) else { return }
+
+                        viewModel.requestCreateGitBranch(
+                            named: branchName,
+                            codex: codex,
+                            workingDirectory: gitWorkingDirectory,
+                            threadID: thread.id,
+                            activeTurnID: activeTurnID
                         )
-                        return
-                    }
-
-                    viewModel.requestSwitchGitBranch(
-                        to: branch,
-                        codex: codex,
-                        workingDirectory: gitWorkingDirectory,
-                        threadID: thread.id,
-                        activeTurnID: activeTurnID
-                    )
-                },
-                onCreateGitBranch: { branchName in
-                    guard canRunGitAction(
-                        isThreadRunning: isThreadRunning,
-                        gitWorkingDirectory: gitWorkingDirectory
-                    ) else { return }
-
-                    viewModel.requestCreateGitBranch(
-                        named: branchName,
-                        codex: codex,
-                        workingDirectory: gitWorkingDirectory,
-                        threadID: thread.id,
-                        activeTurnID: activeTurnID
-                    )
-                },
-                onRefreshGitBranches: {
-                    guard showsGitControls, viewModel.isGitRepositoryInitialized else { return }
-                    viewModel.refreshGitBranchTargets(
-                        codex: codex,
-                        workingDirectory: gitWorkingDirectory,
-                        threadID: thread.id
-                    )
-                },
-                onStartCodeReviewThread: startCodeReviewThread,
-                onStartForkThreadLocally: startLocalFork,
-                onOpenForkWorktree: {
-                    isShowingForkWorktree = true
-                },
-                onOpenWorktreeHandoff: {
-                    handleWorktreeHandoffTap(currentThread: currentThread)
-                },
-                onOpenFeedbackMail: {},
-                onShowStatus: presentStatusSheet,
-                voiceButtonPresentation: voiceButtonPresentation,
-                isVoiceRecording: isVoiceRecording,
-                voiceAudioLevels: voiceTranscriptionManager.audioLevels,
-                voiceRecordingDuration: voiceTranscriptionManager.recordingDuration,
-                onTapVoice: handleVoiceButtonTap,
-                onCancelVoiceRecording: cancelVoiceRecordingIfNeeded,
-                onSend: handleSend
-            )
+                    },
+                    onRefreshGitBranches: {
+                        guard showsGitControls, viewModel.isGitRepositoryInitialized else { return }
+                        viewModel.refreshGitBranchTargets(
+                            codex: codex,
+                            workingDirectory: gitWorkingDirectory,
+                            threadID: thread.id
+                        )
+                    },
+                    onStartCodeReviewThread: startCodeReviewThread,
+                    onStartForkThreadLocally: startLocalFork,
+                    onOpenForkWorktree: {
+                        isShowingForkWorktree = true
+                    },
+                    onOpenWorktreeHandoff: {
+                        handleWorktreeHandoffTap(currentThread: currentThread)
+                    },
+                    onOpenFeedbackMail: {},
+                    onShowStatus: presentStatusSheet,
+                    voiceButtonPresentation: voiceButtonPresentation,
+                    isVoiceRecording: isVoiceRecording,
+                    voiceAudioLevels: voiceTranscriptionManager.audioLevels,
+                    voiceRecordingDuration: voiceTranscriptionManager.recordingDuration,
+                    onTapVoice: handleVoiceButtonTap,
+                    onCancelVoiceRecording: cancelVoiceRecordingIfNeeded,
+                    onSend: handleSend
+                )
+            }
         }
     }
 

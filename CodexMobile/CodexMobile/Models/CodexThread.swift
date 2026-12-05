@@ -296,6 +296,17 @@ extension CodexThread {
         id
     }
 
+    // Claude Code conversations the bridge lists next to Codex threads; the phone can only read them.
+    var isClaudeSession: Bool {
+        metadata?["provider"]?.stringValue == "claude"
+    }
+
+    // The id `claude --resume` takes, for Claude Code conversations.
+    var claudeSessionId: String? {
+        guard isClaudeSession else { return nil }
+        return metadata?["claudeSessionId"]?.stringValue
+    }
+
     // Fork badges use ancestry rather than cwd heuristics so local/worktree routing stays independent.
     var isForkedThread: Bool {
         forkedFromThreadId != nil

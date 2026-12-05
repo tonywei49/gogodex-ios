@@ -118,6 +118,15 @@ struct SidebarThreadRowView: View {
 
     private var parentTrailingMeta: some View {
         HStack(spacing: 6) {
+            if thread.isClaudeSession {
+                Text("Claude")
+                    .font(AppFont.caption2())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(Color(.tertiarySystemFill), in: Capsule())
+            }
+
             if thread.syncState == .archivedLocal {
                 Text("Archived")
                     .font(AppFont.caption2())
@@ -249,12 +258,13 @@ struct SidebarThreadRowView: View {
     private var contextMenuContent: some View {
         Button {
             HapticFeedback.shared.triggerImpactFeedback(style: .light)
-            UIPasteboard.general.string = thread.sessionId
+            UIPasteboard.general.string = thread.claudeSessionId ?? thread.sessionId
         } label: {
             Label("Copy sessionId", systemImage: "doc.on.doc")
         }
 
-        if onRename != nil {
+        // Claude Code conversations are read-only from the phone.
+        if onRename != nil, !thread.isClaudeSession {
             Button {
                 HapticFeedback.shared.triggerImpactFeedback(style: .light)
                 renamePrompt.present(currentTitle: thread.displayTitle)
@@ -263,7 +273,7 @@ struct SidebarThreadRowView: View {
             }
         }
 
-        if let onArchiveToggle {
+        if let onArchiveToggle, !thread.isClaudeSession {
             Button {
                 HapticFeedback.shared.triggerImpactFeedback(style: .light)
                 onArchiveToggle()

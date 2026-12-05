@@ -22,6 +22,8 @@ const {
   readThreadListMaxFromEnv,
 } = require("./thread-list-relay");
 const { ACTIVE_WRITER_PATTERN, createThreadOwnershipTracker } = require("./thread-ownership");
+const { createClaudeSessionStore } = require("./claude-session-store");
+const { createClaudeThreadRouter, readClaudeSessionsEnabledFromEnv } = require("./claude-thread-router");
 
 // Codex allows one writer per thread. Hand phone-held threads back once the phone moves on so
 // Codex Desktop (or another Codex app on the Mac) can continue them; Codex closes a thread about
@@ -241,6 +243,13 @@ function startBridge({
     logPrefix: "[remodex]",
   });
   const threadOwnership = createThreadOwnershipTracker({ logPrefix: "[remodex]" });
+  // Read-only Claude Code conversations, answered by the bridge and shown to apps that ask for them.
+  const claudeThreadRouter = createClaudeThreadRouter({
+    store: createClaudeSessionStore({ logPrefix: "[remodex]" }),
+    sendResponse: (rawMessage) => sendApplicationResponse(rawMessage),
+    enabled: readClaudeSessionsEnabledFromEnv(process.env),
+    logPrefix: "[remodex]",
+  });
   const threadReleaseTimer = setInterval(releaseIdlePhoneThreads, THREAD_RELEASE_SWEEP_INTERVAL_MS);
   threadReleaseTimer.unref?.();
   const voiceHandler = createVoiceHandler({
@@ -562,6 +571,9 @@ function startBridge({
     if (handleBridgeManagedHandshakeMessage(rawMessage)) {
       return;
     }
+    if (claudeThreadRouter.handlePhoneMessage(rawMessage)) {
+      return;
+    }
     if (handleBridgeManagedAccountRequest(rawMessage, sendApplicationResponse)) {
       return;
     }
@@ -697,9 +709,11 @@ function startBridge({
       return false;
     }
 
-    threadListRelay.handle(request.params)
+    const { params, wantsClaude } = claudeThreadRouter.takeProviderParams(request.params);
+    threadListRelay.handle(params)
       .then((result) => {
-        sendApplicationResponse(JSON.stringify({ id: request.id, result }));
+        const merged = wantsClaude ? claudeThreadRouter.mergeIntoThreadList(result) : result;
+        sendApplicationResponse(JSON.stringify({ id: request.id, result: merged }));
       })
       .catch((error) => {
         console.warn(`[remodex][thread-list] id=${request.id} failed: ${error?.message || error}`);

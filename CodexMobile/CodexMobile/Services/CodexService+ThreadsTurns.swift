@@ -769,6 +769,9 @@ extension CodexService {
             }
             if archived {
                 params["archived"] = .bool(true)
+            } else {
+                // Asks the bridge to add the Mac's Claude Code conversations (read-only).
+                params["gogodexProviders"] = .array([.string("claude")])
             }
 
             let response = try await sendRequest(
