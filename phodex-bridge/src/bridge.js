@@ -15,6 +15,19 @@ const {
   readBridgeConfig,
 } = require("./codex-desktop-refresher");
 const { createCodexTransport } = require("./codex-transport");
+const { createPhoneRequestTracer, isTraceAllFlagPresent } = require("./request-tracer");
+const {
+  createThreadListRelay,
+  parseThreadListRequest,
+  readThreadListMaxFromEnv,
+} = require("./thread-list-relay");
+const { ACTIVE_WRITER_PATTERN, createThreadOwnershipTracker } = require("./thread-ownership");
+
+// Codex allows one writer per thread. Hand phone-held threads back once the phone moves on so
+// Codex Desktop (or another Codex app on the Mac) can continue them; Codex closes a thread about
+// a minute after its last subscriber leaves.
+const THREAD_RELEASE_SWEEP_INTERVAL_MS = 15_000;
+const PHONE_QUIET_RELEASE_MS = 60_000;
 const { createThreadRolloutActivityWatcher } = require("./rollout-watch");
 const { printQR } = require("./qr");
 const { rememberActiveThread } = require("./session-state");
@@ -213,9 +226,23 @@ function startBridge({
   const codex = createCodexTransport({
     endpoint: config.codexEndpoint,
     env: process.env,
+    commandPath: config.codexPath,
     appPath: config.codexAppPath,
     logPrefix: "[remodex]",
   });
+  const phoneRequestTracer = createPhoneRequestTracer({
+    logPrefix: "[remodex]",
+    logAll: isTraceAllFlagPresent(),
+  });
+  // Serves phone thread/list from the bridge: caps full-history listings and shares duplicate fetches.
+  const threadListRelay = createThreadListRelay({
+    fetchPage: (params) => sendCodexRequest("thread/list", params),
+    maxThreads: readThreadListMaxFromEnv(process.env),
+    logPrefix: "[remodex]",
+  });
+  const threadOwnership = createThreadOwnershipTracker({ logPrefix: "[remodex]" });
+  const threadReleaseTimer = setInterval(releaseIdlePhoneThreads, THREAD_RELEASE_SWEEP_INTERVAL_MS);
+  threadReleaseTimer.unref?.();
   const voiceHandler = createVoiceHandler({
     sendCodexRequest,
     logPrefix: "[remodex]",
@@ -432,10 +459,12 @@ function startBridge({
       markRelayActivity();
     });
 
-    nextSocket.on("close", (code) => {
+    nextSocket.on("close", (code, reason) => {
       if (socket === nextSocket) {
         clearRelayWatchdog();
       }
+      const reasonText = Buffer.isBuffer(reason) ? reason.toString("utf8") : String(reason || "");
+      console.log(`[remodex] relay socket closed code=${code}${reasonText ? ` reason=${reasonText}` : ""}`);
       logConnectionStatus("disconnected");
       if (socket === nextSocket) {
         socket = null;
@@ -447,10 +476,11 @@ function startBridge({
       scheduleRelayReconnect(code);
     });
 
-    nextSocket.on("error", () => {
+    nextSocket.on("error", (error) => {
       if (socket === nextSocket) {
         clearRelayWatchdog();
       }
+      console.warn(`[remodex] relay socket error: ${error?.message || error}`);
       logConnectionStatus("disconnected");
     });
   }
@@ -471,6 +501,9 @@ function startBridge({
     if (handleBridgeManagedCodexResponse(message)) {
       return;
     }
+    phoneRequestTracer.observeCodexMessage(message);
+    message = threadOwnership.rewriteCodexMessage(message);
+    threadListRelay.observeCodexMessage(message);
     updatePendingAuthLoginFromCodexMessage(message);
     trackCodexHandshakeState(message);
     desktopRefresher.handleOutbound(message);
@@ -501,6 +534,8 @@ function startBridge({
     desktopRefresher.handleTransportReset();
     failBridgeManagedCodexRequests(new Error("Codex transport closed before the bridge request completed."));
     forwardedRequestMethodsById.clear();
+    phoneRequestTracer.stop();
+    clearInterval(threadReleaseTimer);
     if (socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) {
       socket.close();
     }
@@ -523,6 +558,7 @@ function startBridge({
 
   // Routes decrypted app payloads through the same bridge handlers as before.
   function handleApplicationMessage(rawMessage) {
+    threadOwnership.notePhoneActivity();
     if (handleBridgeManagedHandshakeMessage(rawMessage)) {
       return;
     }
@@ -570,9 +606,62 @@ function startBridge({
     if (handleBridgeManagedThreadTurnsListRequest(rawMessage)) {
       return;
     }
+    if (handleBridgeManagedThreadListRequest(rawMessage)) {
+      return;
+    }
+    threadListRelay.observePhoneMessage(rawMessage);
+    const releasedTurn = threadOwnership.needsResumeBeforeTurn(rawMessage);
+    if (releasedTurn) {
+      resumeReleasedThreadThenForward(rawMessage, releasedTurn);
+      return;
+    }
+    forwardPhoneMessageToCodex(rawMessage);
+  }
+
+  function forwardPhoneMessageToCodex(rawMessage) {
     rememberForwardedRequestMethod(rawMessage);
     rememberThreadFromMessage("phone", rawMessage);
+    phoneRequestTracer.trackPhoneRequest(rawMessage);
+    threadOwnership.observePhoneRequest(rawMessage);
     codex.send(rawMessage);
+  }
+
+  // The bridge released this thread after the phone moved on; reload it before the turn so Codex
+  // does not answer "thread not found" (which makes the iOS app fork the chat into a new thread).
+  function resumeReleasedThreadThenForward(rawMessage, { id, threadId }) {
+    sendCodexRequest("thread/resume", { threadId, excludeTurns: true })
+      .then(() => {
+        threadOwnership.markResumedByBridge(threadId);
+        console.log(`[remodex][threads] reloaded ${threadId} for a phone turn`);
+        forwardPhoneMessageToCodex(rawMessage);
+      })
+      .catch((error) => {
+        const message = error?.message || String(error);
+        if (ACTIVE_WRITER_PATTERN.test(message)) {
+          console.warn(`[remodex][threads] ${threadId} is now open in another Codex app; phone turn refused`);
+          sendApplicationResponse(threadOwnership.buildInUseElsewhereResponse(id, threadId, message));
+          return;
+        }
+        // Anything else: let Codex answer the turn itself.
+        threadOwnership.markResumedByBridge(threadId);
+        forwardPhoneMessageToCodex(rawMessage);
+      });
+  }
+
+  function releaseIdlePhoneThreads() {
+    if (isShuttingDown || codexHandshakeState !== "warm") {
+      return;
+    }
+    for (const threadId of threadOwnership.collectThreadsToRelease({ quietMs: PHONE_QUIET_RELEASE_MS })) {
+      threadOwnership.markReleased(threadId);
+      sendCodexRequest("thread/unsubscribe", { threadId })
+        .then((result) => {
+          console.log(`[remodex][threads] released ${threadId} (${result?.status || "ok"})`);
+        })
+        .catch((error) => {
+          console.warn(`[remodex][threads] release ${threadId} failed: ${error?.message || error}`);
+        });
+    }
   }
 
   // Encrypts bridge-generated responses instead of letting the relay see plaintext.
@@ -600,6 +689,28 @@ function startBridge({
         title: name,
       },
     }));
+  }
+
+  function handleBridgeManagedThreadListRequest(rawMessage) {
+    const request = parseThreadListRequest(rawMessage);
+    if (!request) {
+      return false;
+    }
+
+    threadListRelay.handle(request.params)
+      .then((result) => {
+        sendApplicationResponse(JSON.stringify({ id: request.id, result }));
+      })
+      .catch((error) => {
+        console.warn(`[remodex][thread-list] id=${request.id} failed: ${error?.message || error}`);
+        sendApplicationResponse(createJsonRpcErrorResponse(
+          request.id,
+          error,
+          "thread_list_failed"
+        ));
+      });
+
+    return true;
   }
 
   function handleBridgeManagedThreadTurnsListRequest(rawMessage) {
@@ -1091,13 +1202,19 @@ function startBridge({
     });
 
     return new Promise((resolve, reject) => {
+      const startedAt = Date.now();
       const timeout = setTimeout(() => {
         bridgeManagedCodexRequestWaiters.delete(requestId);
+        console.warn(`[remodex][trace] bridge ${method} got no reply from codex after ${Date.now() - startedAt}ms`);
         reject(new Error(`Codex request timed out: ${method}`));
       }, 20_000);
 
+      if (phoneRequestTracer.isLoggingAll()) {
+        console.log(`[remodex][trace] -> bridge ${method} (bridge in flight: ${bridgeManagedCodexRequestWaiters.size + 1})`);
+      }
       bridgeManagedCodexRequestWaiters.set(requestId, {
         method,
+        startedAt,
         resolve,
         reject,
         timeout,
@@ -1135,6 +1252,11 @@ function startBridge({
 
     bridgeManagedCodexRequestWaiters.delete(responseId);
     clearTimeout(waiter.timeout);
+    const elapsedMs = Date.now() - (waiter.startedAt || Date.now());
+    if (elapsedMs >= 5_000 || phoneRequestTracer.isLoggingAll()) {
+      const log = elapsedMs >= 5_000 ? console.warn : console.log;
+      log(`[remodex][trace] bridge ${waiter.method} ${parsed.error ? "failed" : "ok"} in ${elapsedMs}ms`);
+    }
 
     if (parsed.error) {
       const error = new Error(parsed.error.message || `Codex request failed: ${waiter.method}`);

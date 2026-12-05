@@ -42,6 +42,8 @@ test("buildLaunchAgentPlist points launchd at run-service with remodex state pat
   assert.match(plist, /<string>run-service<\/string>/);
   assert.match(plist, /<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>\s*<\/dict>/);
   assert.match(plist, /<key>REMODEX_DEVICE_STATE_DIR<\/key>/);
+  // Background-typed agents get throttled disk I/O, which makes thread/list crawl on big histories.
+  assert.match(plist, /<key>ProcessType<\/key>\s*<string>Interactive<\/string>/);
 });
 
 test("resolveLaunchAgentPlistPath writes into the user's LaunchAgents folder", () => {

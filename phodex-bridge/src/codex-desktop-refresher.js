@@ -563,6 +563,7 @@ function readBridgeConfig({
     ? ""
     : privateDefaults.pushServiceUrl;
   const persistedPushServiceUrl = readString(daemonConfig.pushServiceUrl) || "";
+  const persistedCodexPath = readString(daemonConfig.codexPath) || "";
   const codexEndpoint = readFirstDefinedEnv(
     ["REMODEX_CODEX_ENDPOINT", "PHODEX_CODEX_ENDPOINT"],
     "",
@@ -623,6 +624,7 @@ function readBridgeConfig({
     codexEndpoint,
     desktopIpcSocketPath: readFirstDefinedEnv(["REMODEX_DESKTOP_IPC_SOCKET"], "", env),
     refreshCommand,
+    codexPath: readFirstDefinedEnv(["REMODEX_CODEX_PATH"], persistedCodexPath, env),
     codexBundleId: readFirstDefinedEnv(["REMODEX_CODEX_BUNDLE_ID"], DEFAULT_BUNDLE_ID, env),
     codexAppPath: DEFAULT_APP_PATH,
   };

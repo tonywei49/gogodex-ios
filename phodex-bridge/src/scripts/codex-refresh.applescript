@@ -1,5 +1,6 @@
 -- FILE: codex-refresh.applescript
 -- Purpose: Forces a non-destructive route bounce inside Codex so the target thread remounts without killing runs.
+--          The bounce goes through the new-thread route only (no settings page, no Finder), so the user sees one quick flip.
 -- Layer: UI automation helper
 -- Args: bundle id, app path fallback, optional target deep link
 
@@ -7,23 +8,15 @@ on run argv
   set bundleId to item 1 of argv
   set appPath to item 2 of argv
   set targetUrl to ""
-  set bounceUrl to "codex://settings"
   set newThreadUrl to "codex://threads/new"
 
   if (count of argv) is greater than or equal to 3 then
     set targetUrl to item 3 of argv
   end if
 
-  try
-    tell application "Finder" to activate
-  end try
-
-  delay 0.2
-
-  my openCodexUrl(bundleId, appPath, bounceUrl)
-  delay 0.25
-
-  if targetUrl is not "" then
+  -- Codex handles codex:// links while it is frontmost, so there is no need to bring
+  -- Finder forward first; that only made the screen flash through Finder.
+  if targetUrl is not "" and targetUrl is not newThreadUrl then
     my openCodexUrl(bundleId, appPath, newThreadUrl)
     delay 0.25
   end if

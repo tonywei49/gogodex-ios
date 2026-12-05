@@ -78,6 +78,8 @@ async function main({
   }
 
   if (command === "run-service") {
+    // The launchd service writes to log files, so stamp every line with local time.
+    require("../src/log-timestamps").installConsoleTimestamps(consoleImpl);
     deps.runMacOSBridgeService();
     return;
   }

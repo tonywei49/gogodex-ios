@@ -69,57 +69,79 @@ test("endpoint transport only sends outbound messages after the websocket opens"
   assert.deepEqual(socket.sentMessages, ['{"id":"list-2","method":"thread/list"}']);
 });
 
-test("spawn launch plans add the bundled Codex app binary as a fallback on macOS", () => {
+function makeExecutable(filePath) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  return filePath;
+}
+
+test("spawn launch plans fall back to the bundled Codex app binary when codex is not on PATH", () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "remodex-codex-app-"));
   const appPath = path.join(tempDir, "Codex.app");
-  const bundledCodexPath = path.join(appPath, "Contents", "Resources", "codex");
-  fs.mkdirSync(path.dirname(bundledCodexPath), { recursive: true });
-  fs.writeFileSync(bundledCodexPath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const bundledCodexPath = makeExecutable(path.join(appPath, "Contents", "Resources", "codex"));
 
   try {
     const launches = createCodexLaunchPlans({
-      env: { PATH: "/usr/bin:/bin" },
+      env: { PATH: path.join(tempDir, "empty-bin"), HOME: tempDir },
       appPath,
       platform: "darwin",
     });
 
-    assert.deepEqual(
-      launches.map((launch) => launch.command),
-      ["codex", bundledCodexPath]
-    );
-    assert.equal(launches[1].description, `\`${bundledCodexPath} app-server\``);
+    assert.deepEqual(launches.map((launch) => launch.command), [bundledCodexPath]);
+    assert.deepEqual(launches[0].args, ["app-server"]);
+    assert.equal(launches[0].description, `\`${bundledCodexPath} app-server\``);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
 
-test("spawn launch plans keep the default codex command first even when a bundled fallback exists", () => {
+test("spawn launch plans prefer codex on PATH over the bundled app binary", () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "remodex-codex-path-"));
   const appPath = path.join(tempDir, "Codex.app");
-  const bundledCodexPath = path.join(appPath, "Contents", "Resources", "codex");
-  fs.mkdirSync(path.dirname(bundledCodexPath), { recursive: true });
-  fs.writeFileSync(bundledCodexPath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  makeExecutable(path.join(appPath, "Contents", "Resources", "codex"));
+  const pathCodex = makeExecutable(path.join(tempDir, "bin", "codex"));
 
   try {
     const launches = createCodexLaunchPlans({
-      env: { PATH: "/usr/bin:/bin" },
+      env: { PATH: path.join(tempDir, "bin"), HOME: tempDir },
       appPath,
       platform: "darwin",
     });
 
-    assert.equal(launches[0].command, "codex");
-    assert.equal(launches[1].command, bundledCodexPath);
+    assert.deepEqual(launches.map((launch) => launch.command), [pathCodex]);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
 
-test("spawn transport retries with the bundled Codex binary after an ENOENT launch error", async () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "remodex-codex-fallback-"));
-  const appPath = path.join(tempDir, "Codex.app");
-  const bundledCodexPath = path.join(appPath, "Contents", "Resources", "codex");
-  fs.mkdirSync(path.dirname(bundledCodexPath), { recursive: true });
-  fs.writeFileSync(bundledCodexPath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+test("spawn launch plans use an explicit command path and reject one that does not exist", () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "remodex-codex-explicit-"));
+  const explicitCodex = makeExecutable(path.join(tempDir, "custom", "codex"));
+
+  try {
+    const launches = createCodexLaunchPlans({
+      env: { PATH: "/usr/bin:/bin", HOME: tempDir },
+      commandPath: explicitCodex,
+      platform: "darwin",
+    });
+    assert.deepEqual(launches.map((launch) => launch.command), [explicitCodex]);
+
+    assert.throws(
+      () => createCodexLaunchPlans({
+        env: { PATH: "/usr/bin:/bin", HOME: tempDir },
+        commandPath: path.join(tempDir, "missing", "codex"),
+        platform: "darwin",
+      }),
+      /Configured Codex CLI was not found/
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("spawn transport queues messages until the child starts, then writes directly", () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "remodex-codex-queue-"));
+  const codexPath = makeExecutable(path.join(tempDir, "bin", "codex"));
 
   const spawnCalls = [];
   const children = [];
@@ -133,8 +155,8 @@ test("spawn transport retries with the bundled Codex binary after an ENOENT laun
   try {
     let startedInfo = null;
     const transport = createCodexTransport({
-      env: { PATH: "/usr/bin:/bin" },
-      appPath,
+      env: { PATH: "/usr/bin:/bin", HOME: tempDir },
+      commandPath: codexPath,
       spawnImpl,
     });
     transport.onStarted((info) => {
@@ -142,21 +164,27 @@ test("spawn transport retries with the bundled Codex binary after an ENOENT laun
     });
 
     assert.equal(spawnCalls.length, 1);
-    assert.equal(spawnCalls[0].command, "codex");
+    assert.equal(spawnCalls[0].command, codexPath);
 
-    const firstError = new Error("spawn codex ENOENT");
-    firstError.code = "ENOENT";
-    children[0].emit("error", firstError);
-    await new Promise((resolve) => setImmediate(resolve));
+    transport.send('{"id":"init-1","method":"initialize"}');
+    transport.send('{"id":"list-1","method":"thread/list"}');
+    assert.deepEqual(children[0].written, []);
+    assert.equal(startedInfo, null);
 
-    assert.equal(spawnCalls.length, 2);
-    assert.equal(spawnCalls[1].command, bundledCodexPath);
-    children[1].emit("spawn");
+    children[0].emit("spawn");
+    assert.deepEqual(children[0].written, [
+      '{"id":"init-1","method":"initialize"}\n',
+      '{"id":"list-1","method":"thread/list"}\n',
+    ]);
     assert.deepEqual(startedInfo, {
       mode: "spawn",
-      launchDescription: `\`${bundledCodexPath} app-server\``,
+      launchDescription: `\`${codexPath} app-server\``,
     });
-    assert.equal(transport.describe(), `\`${bundledCodexPath} app-server\``);
+    assert.equal(transport.describe(), `\`${codexPath} app-server\``);
+
+    transport.send('{"id":"list-2","method":"thread/list"}');
+    assert.equal(children[0].written.at(-1), '{"id":"list-2","method":"thread/list"}\n');
+    assert.equal(children[0].written.length, 3);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
@@ -166,10 +194,13 @@ function createFakeChild() {
   const handlers = new Map();
   const stdinHandlers = new Map();
 
+  const written = [];
+
   return {
     killed: false,
     exitCode: null,
     pid: 123,
+    written,
     stdin: {
       writable: true,
       destroyed: false,
@@ -177,7 +208,9 @@ function createFakeChild() {
       on(eventName, handler) {
         stdinHandlers.set(eventName, handler);
       },
-      write() {},
+      write(chunk) {
+        written.push(chunk);
+      },
     },
     stdout: {
       on(eventName, handler) {

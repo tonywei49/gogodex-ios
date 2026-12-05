@@ -6,6 +6,18 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+// The handshake persists trusted phones through secure-device-state; keep those writes away from
+// the real ~/.remodex/device-state.json and the login Keychain so running tests never unpairs a phone.
+const isolatedStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "remodex-secure-transport-state-"));
+process.env.REMODEX_DEVICE_STATE_DIR = isolatedStateDir;
+process.env.REMODEX_DEVICE_STATE_KEYCHAIN_MOCK_FILE = path.join(isolatedStateDir, "keychain-mirror.json");
+test.after(() => {
+  fs.rmSync(isolatedStateDir, { recursive: true, force: true });
+});
 const {
   createCipheriv,
   createDecipheriv,

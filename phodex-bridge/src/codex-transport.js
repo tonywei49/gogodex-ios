@@ -9,9 +9,12 @@ const fs = require("fs");
 const path = require("path");
 const WebSocket = require("ws");
 
+const MAX_PENDING_MESSAGES_BEFORE_START = 500;
+
 function createCodexTransport({
   endpoint = "",
   env = process.env,
+  commandPath = "",
   appPath = "",
   spawnImpl = spawn,
   WebSocketImpl = WebSocket,
@@ -20,14 +23,18 @@ function createCodexTransport({
     return createWebSocketTransport({ endpoint, WebSocketImpl });
   }
 
-  return createSpawnTransport({ env, appPath, spawnImpl });
+  return createSpawnTransport({ env, commandPath, appPath, spawnImpl });
 }
 
-function createSpawnTransport({ env, appPath, spawnImpl = spawn }) {
-  const launchPlans = createCodexLaunchPlans({ env, appPath });
+function createSpawnTransport({ env, commandPath, appPath, spawnImpl = spawn }) {
+  const launchPlans = createCodexLaunchPlans({ env, commandPath, appPath });
   let launchIndex = -1;
   let activeLaunch = null;
   let codex = null;
+  // Messages that arrive before the child reports "spawn" wait here, so a failed
+  // launch attempt does not swallow requests the phone already sent.
+  let isChildStarted = false;
+  const pendingMessages = [];
   let stdoutBuffer = "";
   let stderrBuffer = "";
   let didRequestShutdown = false;
@@ -42,11 +49,16 @@ function createSpawnTransport({ env, appPath, spawnImpl = spawn }) {
       return activeLaunch?.description || launchPlans[0]?.description || "`codex app-server`";
     },
     send(message) {
-      if (!codex.stdin.writable || codex.stdin.destroyed || codex.stdin.writableEnded) {
+      if (!isChildStarted) {
+        if (pendingMessages.length >= MAX_PENDING_MESSAGES_BEFORE_START) {
+          pendingMessages.shift();
+          console.warn("[remodex] codex not started yet; dropped oldest queued message");
+        }
+        pendingMessages.push(message);
         return;
       }
 
-      codex.stdin.write(message.endsWith("\n") ? message : `${message}\n`);
+      writeToChild(message);
     },
     onMessage(handler) {
       listeners.onMessage = handler;
@@ -66,8 +78,7 @@ function createSpawnTransport({ env, appPath, spawnImpl = spawn }) {
     },
   };
 
-  // Retries the launch once with the bundled desktop binary when the shell-visible
-  // `codex` command is unavailable in daemon environments like launchd.
+  // Keeps launch handling centralized even though discovery now resolves one concrete command.
   function spawnNextLaunch() {
     launchIndex += 1;
     activeLaunch = launchPlans[launchIndex] || null;
@@ -77,8 +88,24 @@ function createSpawnTransport({ env, appPath, spawnImpl = spawn }) {
 
     stdoutBuffer = "";
     stderrBuffer = "";
+    isChildStarted = false;
     codex = spawnImpl(activeLaunch.command, activeLaunch.args, activeLaunch.options);
     attachChildListeners(codex, activeLaunch);
+  }
+
+  function writeToChild(message) {
+    if (!codex || !codex.stdin.writable || codex.stdin.destroyed || codex.stdin.writableEnded) {
+      console.warn("[remodex] codex stdin not writable; message dropped");
+      return;
+    }
+
+    codex.stdin.write(message.endsWith("\n") ? message : `${message}\n`);
+  }
+
+  function flushPendingMessages() {
+    while (pendingMessages.length > 0) {
+      writeToChild(pendingMessages.shift());
+    }
   }
 
   function attachChildListeners(child, launch) {
@@ -87,6 +114,8 @@ function createSpawnTransport({ env, appPath, spawnImpl = spawn }) {
         return;
       }
 
+      isChildStarted = true;
+      flushPendingMessages();
       listeners.emitStarted({
         mode: "spawn",
         launchDescription: launch.description,
@@ -167,50 +196,108 @@ function createSpawnTransport({ env, appPath, spawnImpl = spawn }) {
   }
 }
 
-// Builds a single, platform-aware launch path so the bridge never "guesses"
-// between multiple commands and accidentally starts duplicate runtimes.
+// Resolves one platform-aware launch path before the bridge publishes pairing data.
 function createCodexLaunchPlans({
-  env,
+  env = process.env,
+  commandPath = "",
   appPath = "",
   platform = process.platform,
   fsImpl = fs,
   pathImpl = path,
 } = {}) {
+  const resolvedCommand = resolveCodexCommand({
+    env,
+    commandPath,
+    appPath,
+    platform,
+    fsImpl,
+    pathImpl,
+  });
   const sharedOptions = {
     stdio: ["pipe", "pipe", "pipe"],
     env: { ...env },
   };
 
-  if (platform === "win32") {
+  if (platform === "win32" && /\.(cmd|bat)$/i.test(resolvedCommand)) {
     return [{
       command: env.ComSpec || "cmd.exe",
-      args: ["/d", "/c", "codex app-server"],
+      args: ["/d", "/c", `"${resolvedCommand}" app-server`],
       options: {
         ...sharedOptions,
         windowsHide: true,
       },
-      description: "`cmd.exe /d /c codex app-server`",
+      description: `\`${resolvedCommand} app-server\``,
     }];
   }
 
-  const launches = [{
-    command: "codex",
+  return [{
+    command: resolvedCommand,
     args: ["app-server"],
-    options: sharedOptions,
-    description: "`codex app-server`",
+    options: platform === "win32"
+      ? { ...sharedOptions, windowsHide: true }
+      : sharedOptions,
+    description: `\`${resolvedCommand} app-server\``,
   }];
+}
 
-  const bundledCommand = buildBundledCodexPath(appPath, { fsImpl, pathImpl });
-  if (bundledCommand) {
-    launches.push({
-      command: bundledCommand,
-      args: ["app-server"],
-      options: sharedOptions,
-      description: `\`${bundledCommand} app-server\``,
-    });
+function resolveCodexCommand({
+  env,
+  commandPath,
+  appPath,
+  platform,
+  fsImpl,
+  pathImpl,
+}) {
+  const explicitPath = typeof commandPath === "string" ? commandPath.trim() : "";
+  if (explicitPath) {
+    if (!isLaunchableFile(explicitPath, { fsImpl })) {
+      throw new Error(`Configured Codex CLI was not found at ${explicitPath}.`);
+    }
+    return explicitPath;
   }
 
-  return launches;
+  const platformPath = platform === "win32" ? (pathImpl.win32 || pathImpl) : pathImpl;
+  const executableNames = platform === "win32"
+    ? ["codex.exe", "codex.cmd", "codex.bat", "codex"]
+    : ["codex"];
+  const pathSeparator = platform === "win32" ? ";" : (pathImpl.delimiter || ":");
+  const pathCandidates = String(env.PATH || "")
+    .split(pathSeparator)
+    .map((directory) => directory.trim().replace(/^"(.*)"$/, "$1"))
+    .filter(Boolean)
+    .flatMap((directory) => executableNames.map((name) => platformPath.join(directory, name)));
+  const standaloneCandidates = platform === "win32"
+    ? executableNames.map((name) => env.LOCALAPPDATA
+      ? platformPath.join(env.LOCALAPPDATA, "Programs", "OpenAI", "Codex", "bin", name)
+      : "")
+    : [env.HOME ? platformPath.join(env.HOME, ".local", "bin", "codex") : ""];
+  const appCandidates = platform === "darwin"
+    ? [
+      buildBundledCodexPath(appPath, { fsImpl, pathImpl }),
+      buildBundledCodexPath("/Applications/ChatGPT.app", { fsImpl, pathImpl }),
+      buildBundledCodexPath("/Applications/Codex.app", { fsImpl, pathImpl }),
+      buildBundledCodexPath(
+        env.HOME ? platformPath.join(env.HOME, "Applications", "ChatGPT.app") : "",
+        { fsImpl, pathImpl }
+      ),
+      buildBundledCodexPath(
+        env.HOME ? platformPath.join(env.HOME, "Applications", "Codex.app") : "",
+        { fsImpl, pathImpl }
+      ),
+    ]
+    : [];
+
+  const resolved = [...new Set([
+    ...pathCandidates,
+    ...standaloneCandidates,
+    ...appCandidates,
+  ].filter(Boolean))].find((candidate) => isLaunchableFile(candidate, { fsImpl }));
+  if (!resolved) {
+    throw new Error(
+      "Codex CLI was not found. Install it or set REMODEX_CODEX_PATH to its absolute executable path."
+    );
+  }
+  return resolved;
 }
 
 function buildBundledCodexPath(appPath, { fsImpl = fs, pathImpl = path } = {}) {

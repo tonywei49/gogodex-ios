@@ -255,6 +255,10 @@ function buildLaunchAgentPlist({
   </array>
   <key>RunAtLoad</key>
   <true/>
+  <!-- Without this, macOS treats the agent as background work and throttles its disk reads;
+       listing a large ~/.codex/sessions history then takes over a minute instead of seconds. -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <key>KeepAlive</key>
   <dict>
     <key>SuccessfulExit</key>
