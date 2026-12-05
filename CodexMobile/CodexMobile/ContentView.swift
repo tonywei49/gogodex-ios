@@ -158,6 +158,11 @@ struct ContentView: View {
                             return
                         }
 
+                        // An earlier failure may have turned automatic reconnect off; coming back
+                        // to the app is a fresh chance, the same as a cold launch.
+                        if !isShowingManualPairingEntry {
+                            viewModel.rearmForegroundReconnectIfNeeded(codex: codex)
+                        }
                         await attemptSavedMacReconnectRecoveryIfNeeded()
                         await subscriptionRefresh
                         scheduleSidebarPrewarmIfNeeded()

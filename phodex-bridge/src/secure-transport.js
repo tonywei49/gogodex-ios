@@ -86,12 +86,19 @@ function createBridgeSecureTransport({
 
     switch (kind) {
     case "clientHello":
-      handleClientHello(parsed, sendControlMessage);
+      debugSecureLog(`<- clientHello mode=${normalizeNonEmptyString(parsed.handshakeMode) || "?"} `
+        + `phone=${shortId(parsed.phoneDeviceId)}`);
+      handleClientHello(parsed, logHandshakeReply(sendControlMessage));
       return true;
     case "clientAuth":
-      handleClientAuth(parsed, sendControlMessage);
+      // Logged so a phone that times out waiting for secureReady can be told apart from a
+      // clientAuth that never reached the bridge.
+      debugSecureLog(`<- clientAuth keyEpoch=${parsed.keyEpoch} phone=${shortId(parsed.phoneDeviceId)}`);
+      handleClientAuth(parsed, logHandshakeReply(sendControlMessage));
       return true;
     case "resumeState":
+      debugSecureLog(`<- resumeState keyEpoch=${parsed.keyEpoch} `
+        + `lastAppliedBridgeOutboundSeq=${parsed.lastAppliedBridgeOutboundSeq}`);
       handleResumeState(parsed);
       return true;
     case "encryptedEnvelope":
@@ -542,6 +549,18 @@ function normalizePairingTTLms(value) {
 
 function debugSecureLog(message) {
   console.log(`[remodex][secure] ${message}`);
+}
+
+// Wraps a handshake reply sender so secureReady and secureError replies land in the bridge log.
+function logHandshakeReply(sendControlMessage) {
+  return (payload) => {
+    if (payload?.kind === "secureReady") {
+      debugSecureLog(`-> secureReady keyEpoch=${payload.keyEpoch}`);
+    } else if (payload?.kind === "secureError") {
+      debugSecureLog(`-> secureError code=${payload.code}`);
+    }
+    return sendControlMessage(payload);
+  };
 }
 
 function shortId(value) {

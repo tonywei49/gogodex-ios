@@ -881,6 +881,13 @@ extension CodexService {
     }
 
     func isRecoverableTransientConnectionError(_ error: Error) -> Bool {
+        // A secure handshake that never finished (for example the app was suspended between
+        // clientAuth and secureReady) leaves the pairing intact, so retry instead of giving up.
+        if let secureError = error as? CodexSecureTransportError,
+           case .timedOut = secureError {
+            return true
+        }
+
         if let serviceError = error as? CodexServiceError {
             if case .invalidInput(let message) = serviceError {
                 return message.localizedCaseInsensitiveContains("timed out")

@@ -2,10 +2,17 @@
 // Purpose: Owns non-visual orchestration logic for the root screen (connection, relay pairing, sync throttling).
 // Layer: ViewModel
 // Exports: ContentViewModel
-// Depends on: Foundation, Observation, CodexService, SecureStore
+// Depends on: Foundation, Observation, os, CodexService, SecureStore
 
 import Foundation
 import Observation
+import os
+
+// Persisted (notice-level) so a reconnect that silently gives up can be traced in Console.app.
+private let reconnectLogger = Logger(
+    subsystem: Bundle.main.bundleIdentifier ?? "gogodex",
+    category: "Reconnect"
+)
 
 @MainActor
 @Observable
@@ -17,6 +24,8 @@ final class ContentViewModel {
     private(set) var isRunningAutoReconnect = false
     private(set) var isRunningManualReconnect = false
     private var shouldCancelManualReconnect = false
+    // Set when the user disconnects on purpose, so returning to the foreground does not reconnect.
+    private var didUserDisconnect = false
     // Test hooks keep reconnect verification fast without changing production retry behavior.
     @ObservationIgnored var reconnectAttemptLimitOverride: Int?
     @ObservationIgnored var connectOverride: ((CodexService, String) async throws -> Void)?
@@ -49,6 +58,7 @@ final class ContentViewModel {
     // Connects to the relay WebSocket using a scanned QR code payload.
     func connectToRelay(pairingPayload: CodexPairingQRPayload, codex: CodexService) async {
         await stopAutoReconnectForManualScan(codex: codex)
+        didUserDisconnect = false
         // Avoid logging live pairing metadata; the relay URL path includes a bearer-like session id.
         let fullURL = "\(pairingPayload.relay)/\(pairingPayload.sessionId)"
         codex.rememberRelayPairing(pairingPayload)
@@ -74,14 +84,18 @@ final class ContentViewModel {
     // Connects or disconnects the relay.
     func toggleConnection(codex: CodexService) async {
         if codex.isConnected {
+            didUserDisconnect = true
             await codex.disconnect()
             codex.clearSavedRelaySession()
             return
         }
 
         guard !isRunningManualReconnect else {
+            reconnectLogger.notice("manual reconnect ignored: a manual reconnect is already running")
             return
         }
+        didUserDisconnect = false
+        reconnectLogger.notice("manual reconnect requested")
 
         // Flips the UI into an immediate busy state before the reconnect handoff reaches the socket layer.
         shouldCancelManualReconnect = false
@@ -170,6 +184,27 @@ final class ContentViewModel {
         } catch {
             // Keep the saved pairing so temporary Mac/relay outages can recover on the next retry.
         }
+    }
+
+    // Coming back to the foreground while disconnected from a known Mac re-arms automatic reconnect,
+    // even if an earlier failure turned it off (cold launch already behaves this way). Skips a user
+    // who disconnected on purpose, a pairing that needs a fresh QR scan, and reconnects in progress.
+    @discardableResult
+    func rearmForegroundReconnectIfNeeded(codex: CodexService) -> Bool {
+        guard !didUserDisconnect,
+              !codex.isConnected,
+              !codex.isConnecting,
+              !isRunningAutoReconnect,
+              !isRunningManualReconnect,
+              !codex.shouldAutoReconnectOnForeground,
+              codex.hasReconnectCandidate,
+              codex.secureConnectionState != .rePairRequired else {
+            return false
+        }
+
+        reconnectLogger.notice("foreground: re-arming automatic reconnect")
+        codex.shouldAutoReconnectOnForeground = true
+        return true
     }
 
     // Reconnects after benign background disconnects.
@@ -307,6 +342,7 @@ extension ContentViewModel {
         serverURLProvider: () async -> String?
     ) async throws {
         guard !isRunningAutoReconnect else {
+            reconnectLogger.notice("connect skipped: another reconnect loop is already running")
             return
         }
 
@@ -324,6 +360,17 @@ extension ContentViewModel {
 
             guard let serverURL = await serverURLProvider() else {
                 codex.connectionRecoveryState = .idle
+                // Never end a reconnect for a paired Mac without telling the user why; a cancelled
+                // attempt (manual scan took over) or an app that was never paired stays quiet.
+                let wasCancelled = Task.isCancelled || !(shouldContinue?() ?? true)
+                reconnectLogger.notice(
+                    "connect stopped: no reconnect address (cancelled=\(wasCancelled, privacy: .public) paired=\(codex.hasReconnectCandidate, privacy: .public))"
+                )
+                if !wasCancelled,
+                   codex.hasReconnectCandidate,
+                   codex.lastErrorMessage?.isEmpty ?? true {
+                    codex.lastErrorMessage = Self.reconnectTargetUnavailableMessage
+                }
                 return
             }
 
@@ -364,6 +411,9 @@ extension ContentViewModel {
                 let isRetryable = codex.isRecoverableTransientConnectionError(error)
                     || codex.isBenignBackgroundDisconnect(error)
                     || codex.isRetryableSavedSessionConnectError(error)
+                reconnectLogger.notice(
+                    "connect attempt \(attemptIndex + 1, privacy: .public) failed retryable=\(isRetryable, privacy: .public): \(String(describing: type(of: error)), privacy: .public)"
+                )
 
                 guard performAutoRetry,
                       isRetryable,
@@ -527,4 +577,7 @@ extension ContentViewModel {
     private var shouldContinueManualReconnect: Bool {
         !shouldCancelManualReconnect
     }
+
+    static let reconnectTargetUnavailableMessage =
+        "Couldn't reach your Mac through the relay. Make sure Gogodex is running on your computer, then tap Reconnect."
 }

@@ -204,10 +204,122 @@ final class ContentViewModelReconnectTests: XCTestCase {
 
         await viewModel.attemptAutoReconnectOnForegroundIfNeeded(codex: service)
 
+        // Retryable failures use every attempt; once they run out the app waits for the next
+        // foreground (which re-arms reconnect) or a Reconnect tap.
         XCTAssertEqual(attempts, 2)
+        XCTAssertFalse(service.shouldAutoReconnectOnForeground)
+        XCTAssertEqual(service.lastErrorMessage, "Could not reconnect. Tap Reconnect to try again.")
+        XCTAssertEqual(service.connectionRecoveryState, .idle)
+        XCTAssertTrue(viewModel.rearmForegroundReconnectIfNeeded(codex: service))
         XCTAssertTrue(service.shouldAutoReconnectOnForeground)
-        XCTAssertNil(service.lastErrorMessage)
-        XCTAssertEqual(service.connectionRecoveryState, .retrying(attempt: 2, message: "Reconnecting..."))
+    }
+
+    func testSecureHandshakeTimeoutIsRetryable() {
+        let service = makeService()
+
+        XCTAssertTrue(service.isRecoverableTransientConnectionError(
+            CodexSecureTransportError.timedOut("Timed out waiting for the secure Gogodex secureReady message.")
+        ))
+        XCTAssertFalse(service.isRecoverableTransientConnectionError(
+            CodexSecureTransportError.invalidHandshake("The secure Mac signature could not be verified.")
+        ))
+    }
+
+    // A handshake cut short (app suspended before secureReady) must keep foreground recovery armed
+    // instead of leaving the app disconnected until it is relaunched.
+    func testForegroundReconnectKeepsRetryingAfterSecureHandshakeTimeout() async {
+        let service = makeService()
+        let viewModel = ContentViewModel()
+        var attempts = 0
+
+        service.relaySessionId = "saved-session"
+        service.relayUrl = "wss://relay.local/relay"
+        service.shouldAutoReconnectOnForeground = true
+        viewModel.reconnectAttemptLimitOverride = 2
+        viewModel.reconnectSleepOverride = { _ in }
+        viewModel.connectOverride = { _, _ in
+            attempts += 1
+            throw CodexSecureTransportError.timedOut("Timed out waiting for the secure Gogodex secureReady message.")
+        }
+
+        await viewModel.attemptAutoReconnectOnForegroundIfNeeded(codex: service)
+
+        // Before the fix the first timeout stopped recovery after a single attempt.
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(service.lastErrorMessage, "Could not reconnect. Tap Reconnect to try again.")
+        XCTAssertTrue(viewModel.rearmForegroundReconnectIfNeeded(codex: service))
+        XCTAssertTrue(service.shouldAutoReconnectOnForeground)
+    }
+
+    func testForegroundRearmsReconnectAfterAnEarlierFailureTurnedItOff() async {
+        let service = makeService()
+        let viewModel = ContentViewModel()
+        var attempts = 0
+
+        service.relaySessionId = "saved-session"
+        service.relayUrl = "wss://relay.local/relay"
+        service.shouldAutoReconnectOnForeground = false
+        viewModel.reconnectSleepOverride = { _ in }
+        viewModel.connectOverride = { _, _ in
+            attempts += 1
+        }
+
+        XCTAssertTrue(viewModel.rearmForegroundReconnectIfNeeded(codex: service))
+        XCTAssertTrue(service.shouldAutoReconnectOnForeground)
+        await viewModel.attemptAutoReconnectOnForegroundIfNeeded(codex: service)
+
+        XCTAssertEqual(attempts, 1)
+        XCTAssertFalse(service.shouldAutoReconnectOnForeground)
+    }
+
+    func testForegroundDoesNotRearmReconnectAfterUserDisconnectsOrWhenRePairIsRequired() async {
+        let service = makeService()
+        let viewModel = ContentViewModel()
+
+        service.isConnected = true
+        await viewModel.toggleConnection(codex: service)
+        service.relaySessionId = "saved-session"
+        service.relayUrl = "wss://relay.local/relay"
+        XCTAssertFalse(viewModel.rearmForegroundReconnectIfNeeded(codex: service))
+        XCTAssertFalse(service.shouldAutoReconnectOnForeground)
+
+        let otherService = makeService()
+        let otherViewModel = ContentViewModel()
+        otherService.relaySessionId = "saved-session"
+        otherService.relayUrl = "wss://relay.local/relay"
+        otherService.secureConnectionState = .rePairRequired
+        XCTAssertFalse(otherViewModel.rearmForegroundReconnectIfNeeded(codex: otherService))
+
+        let unpairedService = makeService()
+        XCTAssertFalse(ContentViewModel().rearmForegroundReconnectIfNeeded(codex: unpairedService))
+    }
+
+    func testManualReconnectExplainsWhenNoReconnectAddressIsAvailable() async {
+        let service = makeService()
+        let viewModel = ContentViewModel()
+        let macDeviceID = "mac-\(UUID().uuidString)"
+        var connectAttempts = 0
+
+        service.trustedMacRegistry.records[macDeviceID] = CodexTrustedMacRecord(
+            macDeviceId: macDeviceID,
+            macIdentityPublicKey: Data(repeating: 21, count: 32).base64EncodedString(),
+            lastPairedAt: Date(),
+            relayURL: "wss://relay.local/relay"
+        )
+        service.lastTrustedMacDeviceId = macDeviceID
+        service.trustedSessionResolverOverride = {
+            throw CodexTrustedSessionResolveError.noTrustedMac
+        }
+        viewModel.reconnectSleepOverride = { _ in }
+        viewModel.connectOverride = { _, _ in
+            connectAttempts += 1
+        }
+
+        await viewModel.toggleConnection(codex: service)
+
+        XCTAssertEqual(connectAttempts, 0)
+        XCTAssertEqual(service.lastErrorMessage, ContentViewModel.reconnectTargetUnavailableMessage)
+        XCTAssertFalse(viewModel.isAttemptingManualReconnect)
     }
 
     func testManualReconnectReResolvesReconnectURLBetweenRetryAttempts() async {
