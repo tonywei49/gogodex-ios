@@ -1,10 +1,12 @@
 // FILE: claude-cli-runner.js
-// Purpose: Runs one turn of a Claude Code conversation with the Claude Code CLI on the Mac
-//          (`claude -p` with stream-json on stdin and stdout). Every turn starts a fresh process,
-//          so it always continues from the latest transcript, including turns typed on the Mac.
+// Purpose: Runs turns of a Claude Code conversation with the Claude Code CLI on the Mac
+//          (`claude -p` with stream-json on stdin and stdout). A conversation keeps its process
+//          between turns, so later turns start right away; the process is replaced whenever the
+//          transcript changed since the last phone turn (a turn typed on the Mac), so every turn
+//          still continues from the latest transcript. Idle processes end after a while.
 //          Permission prompts and stop requests go through the CLI's stdio control messages.
 // Layer: Bridge helper
-// Exports: startClaudeTurn, resolveClaudePath
+// Exports: createClaudeProcessPool, resolveClaudePath
 // Depends on: child_process, fs, os, path
 
 const { spawn } = require("child_process");
@@ -13,6 +15,14 @@ const os = require("os");
 const path = require("path");
 
 const STDERR_TAIL_LENGTH = 600;
+// An idle conversation process ends after this long.
+const DEFAULT_IDLE_MS = 10 * 60 * 1000;
+// At most this many idle processes are kept; the least recently used one ends first.
+const DEFAULT_MAX_IDLE = 3;
+// A process asked to end gets this long before it is killed.
+const EXIT_GRACE_MS = 5000;
+// A stopped turn that has not ended after this long kills its process.
+const INTERRUPT_GRACE_MS = 10000;
 
 // Finds the `claude` binary: GOGODEX_CLAUDE_PATH, the installer's locations, then PATH.
 function resolveClaudePath({ env = process.env, fileSystem = fs, homeDir = os.homedir() } = {}) {
@@ -44,28 +54,29 @@ function lastLine(text) {
   return String(text || "").trim().split("\n").filter(Boolean).pop() || "";
 }
 
-// Starts a turn. `onMessage` gets every stream-json message from the CLI; `onPermission` gets a
-// can_use_tool request and resolves to { allow: boolean, message? }; `onDone` gets
-// { result, interrupted, error } once the process has exited.
-function startClaudeTurn({
+// Starts one Claude Code process for a conversation. It runs one turn at a time; `onExit` runs
+// once the process is gone.
+function spawnClaudeProcess({
   commandPath,
   cwd,
   sessionId,
   resume,
-  content,
-  messageUuid = null,
-  onMessage = () => {},
-  onPermission = async () => ({ allow: false }),
-  onDone = () => {},
-  spawnProcess = spawn,
-  env = process.env,
+  spawnProcess,
+  env,
+  setTimer,
+  clearTimer,
+  onExit,
 }) {
   let stdoutBuffer = "";
   let stderrTail = "";
-  let result = null;
-  let interrupted = false;
-  let finished = false;
   let controlCounter = 0;
+  let turn = null;
+  let exited = false;
+  let killTimer = null;
+  let resolveExit;
+  const exitPromise = new Promise((resolve) => {
+    resolveExit = resolve;
+  });
 
   const args = [
     "-p",
@@ -79,7 +90,7 @@ function startClaudeTurn({
   const child = spawnProcess(commandPath, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 
   function write(message) {
-    if (child.stdin?.writable) {
+    if (!exited && child.stdin?.writable) {
       child.stdin.write(`${JSON.stringify(message)}\n`);
     }
   }
@@ -100,7 +111,7 @@ function startClaudeTurn({
     }
     let decision;
     try {
-      decision = await onPermission(request);
+      decision = turn ? await turn.onPermission(request) : { allow: false };
     } catch {
       decision = { allow: false };
     }
@@ -108,6 +119,23 @@ function startClaudeTurn({
       ? { behavior: "allow", updatedInput: request.input || {} }
       : { behavior: "deny", message: decision?.message || "The user declined this on their phone." };
     write({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response } });
+  }
+
+  function endTurn(error) {
+    const current = turn;
+    if (!current) {
+      return;
+    }
+    turn = null;
+    if (current.interruptTimer) {
+      clearTimer(current.interruptTimer);
+    }
+    current.onDone({
+      result: current.result,
+      interrupted: current.interrupted,
+      error: error || null,
+      stderr: lastLine(stderrTail),
+    });
   }
 
   function handleLine(line) {
@@ -121,22 +149,29 @@ function startClaudeTurn({
       answerControlRequest(message);
       return;
     }
-    if (message.type === "control_response") {
+    if (message.type === "control_response" || !turn) {
       return;
     }
     if (message.type === "result") {
-      result = message;
-      child.stdin?.end();
-    }
-    onMessage(message);
-  }
-
-  function finish(error) {
-    if (finished) {
+      turn.result = message;
+      turn.onMessage(message);
+      endTurn(null);
       return;
     }
-    finished = true;
-    onDone({ result, interrupted, error: error || null, stderr: lastLine(stderrTail) });
+    turn.onMessage(message);
+  }
+
+  function handleExit(error) {
+    if (exited) {
+      return;
+    }
+    exited = true;
+    if (killTimer) {
+      clearTimer(killTimer);
+    }
+    endTurn(error);
+    resolveExit();
+    onExit();
   }
 
   child.stdout.setEncoding("utf8");
@@ -156,30 +191,231 @@ function startClaudeTurn({
     stderrTail = (stderrTail + chunk).slice(-STDERR_TAIL_LENGTH);
   });
   child.stdin.on("error", () => {});
-  child.on("error", (error) => finish(error));
-  child.on("exit", () => finish(null));
+  child.on("error", (error) => handleExit(error));
+  child.on("exit", () => handleExit(null));
 
   sendControl({ subtype: "initialize" });
-  // The CLI keeps this uuid on the transcript record, so the phone's turn id matches later reads.
-  write({ type: "user", ...(messageUuid ? { uuid: messageUuid } : {}), message: { role: "user", content } });
 
   return {
+    cwd,
+    exitPromise,
+    get exited() {
+      return exited;
+    },
+    get busy() {
+      return turn != null;
+    },
+    startTurn({ content, messageUuid, onMessage, onPermission, onDone }) {
+      turn = { onMessage, onPermission, onDone, result: null, interrupted: false, interruptTimer: null };
+      // The CLI keeps this uuid on the transcript record, so the phone's turn id matches later reads.
+      write({ type: "user", ...(messageUuid ? { uuid: messageUuid } : {}), message: { role: "user", content } });
+    },
     interrupt() {
-      if (finished || interrupted) {
+      if (!turn || turn.interrupted) {
         return;
       }
-      interrupted = true;
+      turn.interrupted = true;
       sendControl({ subtype: "interrupt" });
+      turn.interruptTimer = setTimer(() => child.kill("SIGKILL"), INTERRUPT_GRACE_MS);
     },
-    // Ends the process outright (bridge shutdown).
-    kill() {
-      interrupted = true;
-      child.kill();
+    // "graceful" closes stdin (the CLI saves its resume point), "terminate" sends SIGTERM and
+    // "discard" ends the process without letting it write anything more to the transcript.
+    close(mode) {
+      if (exited) {
+        return;
+      }
+      if (mode === "discard") {
+        child.kill("SIGKILL");
+        return;
+      }
+      if (mode === "terminate") {
+        child.kill();
+      } else {
+        child.stdin.end();
+      }
+      if (!killTimer) {
+        killTimer = setTimer(() => child.kill("SIGKILL"), EXIT_GRACE_MS);
+      }
+    },
+  };
+}
+
+// Keeps one Claude Code process per conversation. `runTurn` takes the turn's options and returns
+// { interrupt, kill }; `onDone` gets { result, interrupted, error, stderr } when the turn ends.
+// `transcriptStamp()` describes the transcript's current state; a process is reused only while
+// it is unchanged since the process's last turn.
+function createClaudeProcessPool({
+  spawnProcess = spawn,
+  env = process.env,
+  idleMs = DEFAULT_IDLE_MS,
+  maxIdle = DEFAULT_MAX_IDLE,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+} = {}) {
+  // sessionId -> { process, stamp, transcriptStamp, onClosed, idleTimer, lastUsedAt }
+  const entries = new Map();
+
+  function clearIdleTimer(entry) {
+    if (entry.idleTimer) {
+      clearTimer(entry.idleTimer);
+      entry.idleTimer = null;
+    }
+  }
+
+  function isUntouched(entry) {
+    return entry.stamp != null && entry.stamp === entry.transcriptStamp();
+  }
+
+  // Ends a process. One whose transcript changed elsewhere is discarded, so its resume point
+  // cannot override what was added on the Mac.
+  function retire(sessionId, entry) {
+    clearIdleTimer(entry);
+    if (entries.get(sessionId) === entry) {
+      entries.delete(sessionId);
+    }
+    if (isUntouched(entry)) {
+      entry.process.close("graceful");
+      entry.process.exitPromise.then(() => entry.onClosed());
+    } else {
+      entry.process.close("discard");
+    }
+    return entry.process.exitPromise;
+  }
+
+  function retireExtraIdle() {
+    const idle = [...entries.entries()].filter(([, entry]) => !entry.process.busy && !entry.process.exited);
+    idle.sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt);
+    while (idle.length > maxIdle) {
+      const [sessionId, entry] = idle.shift();
+      retire(sessionId, entry);
+    }
+  }
+
+  function runTurn(options) {
+    const {
+      commandPath,
+      cwd,
+      sessionId,
+      resume,
+      transcriptStamp = () => null,
+      onClosed = () => {},
+    } = options;
+    const state = { interrupted: false, killed: false, process: null };
+
+    const existing = entries.get(sessionId);
+    if (existing) {
+      existing.transcriptStamp = transcriptStamp;
+    }
+    const reusable = existing
+      && !existing.process.exited
+      && !existing.process.busy
+      && existing.process.cwd === cwd
+      && isUntouched(existing);
+    // A replaced process must be gone before the new one reads the transcript.
+    const replaced = existing && !reusable ? retire(sessionId, existing) : null;
+    let entry = reusable ? existing : null;
+    if (entry) {
+      clearIdleTimer(entry);
+    }
+
+    function begin() {
+      if (state.interrupted || state.killed) {
+        options.onDone({ result: null, interrupted: true, error: null, stderr: "" });
+        return;
+      }
+      if (!entry) {
+        entry = { process: null, stamp: null, transcriptStamp, onClosed, idleTimer: null, lastUsedAt: 0 };
+        const created = entry;
+        created.process = spawnClaudeProcess({
+          commandPath,
+          cwd,
+          sessionId,
+          // A conversation whose process was replaced already has a transcript.
+          resume: resume || Boolean(existing),
+          spawnProcess,
+          env,
+          setTimer,
+          clearTimer,
+          onExit: () => {
+            clearIdleTimer(created);
+            if (entries.get(sessionId) === created) {
+              entries.delete(sessionId);
+            }
+          },
+        });
+        entries.set(sessionId, created);
+      }
+      entry.transcriptStamp = transcriptStamp;
+      entry.onClosed = onClosed;
+      entry.stamp = null;
+      state.process = entry.process;
+      const current = entry;
+      current.process.startTurn({
+        content: options.content,
+        messageUuid: options.messageUuid,
+        onMessage: options.onMessage || (() => {}),
+        onPermission: options.onPermission || (async () => ({ allow: false })),
+        onDone: (outcome) => {
+          current.lastUsedAt = Date.now();
+          if (!current.process.exited) {
+            current.stamp = outcome.result ? transcriptStamp() : null;
+            if (current.stamp == null) {
+              retire(sessionId, current);
+            } else {
+              current.idleTimer = setTimer(() => retire(sessionId, current), idleMs);
+              retireExtraIdle();
+            }
+          }
+          options.onDone(outcome);
+        },
+      });
+    }
+
+    if (replaced) {
+      replaced.then(begin);
+    } else {
+      begin();
+    }
+
+    return {
+      interrupt() {
+        if (state.interrupted) {
+          return;
+        }
+        state.interrupted = true;
+        state.process?.interrupt();
+      },
+      // Ends the process outright (bridge shutdown).
+      kill() {
+        state.killed = true;
+        state.process?.close("terminate");
+      },
+    };
+  }
+
+  // Ends every process (bridge shutdown).
+  function closeAll() {
+    for (const [sessionId, entry] of [...entries]) {
+      if (entry.process.busy) {
+        clearIdleTimer(entry);
+        entries.delete(sessionId);
+        entry.process.close("terminate");
+      } else {
+        retire(sessionId, entry);
+      }
+    }
+  }
+
+  return {
+    closeAll,
+    runTurn,
+    get size() {
+      return entries.size;
     },
   };
 }
 
 module.exports = {
+  createClaudeProcessPool,
   resolveClaudePath,
-  startClaudeTurn,
 };

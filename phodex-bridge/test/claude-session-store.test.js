@@ -89,6 +89,21 @@ test("lists Claude sessions as read-only Codex-shaped threads", () => {
   assert.equal(thread.createdAt, Date.parse("2026-12-01T10:00:00.000Z") / 1000);
 });
 
+test("lists a conversation whose first message carries a large image", () => {
+  const projectsDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-store-"));
+  const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(600 * 1024) } };
+  writeSession(projectsDir, "-Users-me-app", SESSION_ID, [
+    { type: "queue-operation", operation: "enqueue" },
+    userRecord("u1", [image, { type: "text", text: "Design a bulldog character" }]),
+    assistantRecord("a1", { type: "text", text: "Sure." }),
+  ]);
+  const store = createClaudeSessionStore({ projectsDir, logger: quietLogger });
+
+  const threads = store.listThreads();
+  assert.equal(threads.length, 1);
+  assert.equal(threads[0].title, "[image] Design a bulldog character");
+});
+
 test("replays a transcript as turns with messages, reasoning and tool calls", () => {
   const turns = buildTurns(sampleRecords());
 

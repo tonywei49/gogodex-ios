@@ -3,7 +3,8 @@
 //          Codex) and adds Claude conversations to thread/list for apps that ask for them.
 //          Reads come from the local transcripts. When writing is on, the phone can also continue a
 //          conversation, start a new one, stop a turn and answer permission prompts; each turn runs
-//          the Claude Code CLI on the Mac. With writing off, conversations stay read-only.
+//          the Claude Code CLI on the Mac, which stays running between turns of a conversation.
+//          With writing off, conversations stay read-only.
 // Layer: Bridge helper
 // Exports: createClaudeThreadRouter, CLAUDE_PROVIDERS_PARAM, readClaudeSessionsEnabledFromEnv,
 //          readClaudeWritableFromEnv, toClaudeContent, permissionDecisionAllows
@@ -18,7 +19,7 @@ const {
   toClaudeSessionId,
   toClaudeThreadId,
 } = require("./claude-session-store");
-const { resolveClaudePath, startClaudeTurn } = require("./claude-cli-runner");
+const { createClaudeProcessPool, resolveClaudePath } = require("./claude-cli-runner");
 const { createClaudeLiveTurn } = require("./claude-live-turn");
 
 // Apps that can show Claude conversations send `gogodexProviders: ["claude"]` with thread/list.
@@ -134,7 +135,7 @@ function createClaudeThreadRouter({
   enabled = true,
   writable = false,
   claudePath = resolveClaudePath(),
-  runTurn = startClaudeTurn,
+  runTurn = null,
   notifyMac = () => {},
   fileSystem = fs,
   now = () => Date.now(),
@@ -142,6 +143,9 @@ function createClaudeThreadRouter({
   logPrefix = "[remodex]",
 } = {}) {
   const canWrite = enabled && writable && Boolean(claudePath);
+  // Conversation processes (unless a test supplies its own turn runner).
+  const processPool = runTurn ? null : createClaudeProcessPool();
+  const runClaudeTurn = runTurn || processPool.runTurn;
   // sessionId -> { threadId, cwd, title, live, controller }
   const running = new Map();
   // sessionId -> { cwd, createdAt } for conversations started on the phone with no transcript yet.
@@ -265,6 +269,20 @@ function createClaudeThreadRouter({
     }
   }
 
+  // The transcript's current state; a conversation process is reused only while it is unchanged.
+  function transcriptStamp(threadId) {
+    const summary = store.findSession(threadId);
+    if (!summary) {
+      return null;
+    }
+    try {
+      const stat = fileSystem.statSync(summary.filePath);
+      return `${stat.mtimeMs}:${stat.size}`;
+    } catch {
+      return null;
+    }
+  }
+
   // Refuses once when the Mac touched the conversation recently and the phone did not.
   function checkMacActivity(sessionId, summary) {
     const changedAt = transcriptChangedAt(summary);
@@ -312,13 +330,16 @@ function createClaudeThreadRouter({
     send({ method: "turn/started", params: { threadId, turnId, turn: { id: turnId, status: "inProgress", items: [] } } });
     logger.log(`${logPrefix}[claude] turn started`);
 
-    entry.controller = runTurn({
+    entry.controller = runClaudeTurn({
       commandPath: claudePath,
       cwd,
       sessionId,
       resume,
       content,
       messageUuid: turnId,
+      transcriptStamp: () => transcriptStamp(threadId),
+      // An idle process saves its resume point as it ends; that is the phone's own change.
+      onClosed: () => phoneActivity.set(sessionId, now()),
       onMessage: (message) => {
         if (running.get(sessionId) === entry) {
           forwardEvents(threadId, turnId, live.apply(message));
@@ -583,12 +604,13 @@ function createClaudeThreadRouter({
     return { ...(result || {}), [listKey]: [...codexThreads, ...claudeThreads] };
   }
 
-  // Ends running turns (bridge shutdown).
+  // Ends running turns and idle conversation processes (bridge shutdown).
   function stop() {
     for (const [sessionId, entry] of running) {
       cancelPendingPermissions(sessionId);
       entry.controller?.kill?.();
     }
+    processPool?.closeAll();
   }
 
   return {

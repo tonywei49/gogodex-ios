@@ -17,6 +17,8 @@ const readline = require("readline");
 const CLAUDE_THREAD_ID_PREFIX = "claude-";
 const CLAUDE_PROVIDER = "claude";
 const HEAD_BYTES = 256 * 1024;
+// A first message with an image is one long line; the head is read on to its end, up to this.
+const MAX_HEAD_SCAN_BYTES = 8 * 1024 * 1024;
 const TAIL_BYTES = 256 * 1024;
 const DEFAULT_MAX_THREADS = 200;
 const MAX_TITLE_LENGTH = 80;
@@ -249,22 +251,48 @@ function readChunk(fileSystem, filePath, start, length) {
   }
 }
 
+// Calls `onLine` with whole lines from the start of a transcript until it returns false or
+// MAX_HEAD_SCAN_BYTES have been read.
+function scanHeadLines(fileSystem, filePath, size, onLine) {
+  const handle = fileSystem.openSync(filePath, "r");
+  try {
+    let offset = 0;
+    let pending = Buffer.alloc(0);
+    while (offset < size && offset < MAX_HEAD_SCAN_BYTES) {
+      const buffer = Buffer.alloc(Math.min(HEAD_BYTES, size - offset));
+      const bytesRead = fileSystem.readSync(handle, buffer, 0, buffer.length, offset);
+      if (bytesRead <= 0) {
+        return;
+      }
+      offset += bytesRead;
+      pending = Buffer.concat([pending, buffer.subarray(0, bytesRead)]);
+      let newline;
+      while ((newline = pending.indexOf(10)) >= 0) {
+        const line = pending.subarray(0, newline).toString("utf8");
+        pending = pending.subarray(newline + 1);
+        if (onLine(line) === false) {
+          return;
+        }
+      }
+    }
+    if (offset >= size && pending.length > 0) {
+      onLine(pending.toString("utf8"));
+    }
+  } finally {
+    fileSystem.closeSync(handle);
+  }
+}
+
 // Reads only the head and tail of a transcript: enough for the listing without loading 50 MB files.
 function summarizeSessionFile(fileSystem, filePath, stat) {
   const sessionId = path.basename(filePath, ".jsonl");
-  const headText = readChunk(fileSystem, filePath, 0, Math.min(HEAD_BYTES, stat.size));
-  const headLines = headText.split("\n");
-  if (stat.size > HEAD_BYTES) {
-    headLines.pop();
-  }
-
   let cwd = "";
   let createdAt = null;
   let firstPrompt = "";
-  for (const line of headLines) {
+  scanHeadLines(fileSystem, filePath, stat.size, (line) => {
     const record = safeParse(line);
     if (!record) {
-      continue;
+      return true;
     }
     if (!cwd && typeof record.cwd === "string") {
       cwd = record.cwd;
@@ -275,10 +303,8 @@ function summarizeSessionFile(fileSystem, filePath, stat) {
     if (!firstPrompt) {
       firstPrompt = readUserPromptText(record);
     }
-    if (cwd && createdAt != null && firstPrompt) {
-      break;
-    }
-  }
+    return !(cwd && createdAt != null && firstPrompt);
+  });
 
   let customTitle = "";
   let lastPrompt = "";
