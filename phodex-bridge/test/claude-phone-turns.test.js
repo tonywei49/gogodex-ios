@@ -365,3 +365,46 @@ test("the Mac notification quotes the title safely and only runs on macOS", () =
   assert.equal(calls[0][0], "osascript");
   assert.match(calls[0][1][1], /Fix \\"auth\\"/);
 });
+
+function macSyncRouter(cpu) {
+  const timers = [];
+  const killed = [];
+  const app = "/Users/me/Library/Application Support/Claude/claude-code/2.1.335/x/claude.app/Contents/MacOS/claude";
+  const setup = makeRouter({
+    options: {
+      listProcesses: async () => `555 ${cpu} ${app} --resume=${SESSION_ID}\n556 0.0 claude --resume ${SESSION_ID}`,
+      killProcess: (pid) => killed.push(pid),
+      setTimer: (callback) => timers.push(callback),
+    },
+  });
+  return { ...setup, timers, killed };
+}
+
+test("after a phone turn the Claude app's idle process is ended so the Mac picks the turn up", async () => {
+  const { router, runner, timers, killed } = macSyncRouter("0.0");
+  router.handlePhoneMessage(phoneRequest(1, "turn/start", { threadId: THREAD_ID, input: [{ type: "text", text: "go" }] }));
+  await settle();
+  runner.runs[0].options.onDone({ result: { is_error: false }, interrupted: false, error: null });
+  assert.equal(timers.length, 1);
+  await timers[0]();
+  assert.deepEqual(killed, [555]);
+});
+
+test("a busy Claude app on the Mac is left alone", async () => {
+  const { router, runner, timers, killed } = macSyncRouter("42.0");
+  router.handlePhoneMessage(phoneRequest(1, "turn/start", { threadId: THREAD_ID, input: [{ type: "text", text: "go" }] }));
+  await settle();
+  runner.runs[0].options.onDone({ result: { is_error: false }, interrupted: false, error: null });
+  await timers[0]();
+  assert.deepEqual(killed, []);
+});
+
+test("the Mac is not handed the turn when the conversation changed again meanwhile", async () => {
+  const { router, runner, timers, killed, projectsDir } = macSyncRouter("0.0");
+  router.handlePhoneMessage(phoneRequest(1, "turn/start", { threadId: THREAD_ID, input: [{ type: "text", text: "go" }] }));
+  await settle();
+  runner.runs[0].options.onDone({ result: { is_error: false }, interrupted: false, error: null });
+  fs.appendFileSync(path.join(projectsDir, "-Users-me-app", `${SESSION_ID}.jsonl`), "{}\n");
+  await timers[0]();
+  assert.deepEqual(killed, []);
+});

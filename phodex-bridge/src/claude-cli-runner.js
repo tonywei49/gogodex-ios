@@ -71,6 +71,7 @@ function spawnClaudeProcess({
   resume,
   model,
   effort,
+  permissionMode,
   spawnProcess,
   env,
   setTimer,
@@ -100,6 +101,7 @@ function spawnClaudeProcess({
     resume ? "--resume" : "--session-id", sessionId,
     ...(model ? ["--model", model] : []),
     ...(effort ? ["--effort", effort] : []),
+    ...(permissionMode ? ["--permission-mode", permissionMode] : []),
   ];
   const child = spawnProcess(commandPath, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 
@@ -255,6 +257,7 @@ function spawnClaudeProcess({
     },
     model: model || null,
     effort: effort || null,
+    permissionMode: permissionMode || null,
     startTurn({ content, messageUuid, onMessage, onPermission, onStall, onDone }) {
       const current = {
         onMessage,
@@ -385,6 +388,7 @@ function createClaudeProcessPool({
       resume,
       model = null,
       effort = null,
+      permissionMode = null,
       transcriptStamp = () => null,
       onClosed = () => {},
     } = options;
@@ -400,6 +404,7 @@ function createClaudeProcessPool({
       && existing.process.cwd === cwd
       && existing.process.model === (model || null)
       && existing.process.effort === (effort || null)
+      && existing.process.permissionMode === (permissionMode || null)
       && isUntouched(existing);
     // A replaced process must be gone before the new one reads the transcript.
     const replaced = existing && !reusable ? retire(sessionId, existing) : null;
@@ -424,6 +429,7 @@ function createClaudeProcessPool({
           resume: resume || Boolean(existing),
           model,
           effort,
+          permissionMode,
           spawnProcess,
           env,
           setTimer,

@@ -45,8 +45,14 @@ const NOT_INSTALLED_MESSAGE = "Claude Code (the claude command) is not installed
   + "這台 Mac 沒有安裝 Claude Code（claude 指令）。";
 const LOGIN_MESSAGE = "Claude Code on your Mac needs you to sign in again: run `claude auth login` in Terminal. "
   + "Mac 上的 Claude Code 需要重新登入：請在終端機執行 `claude auth login`。";
-const OPEN_ON_MAC_NOTICE = "This conversation is also open in Claude on your Mac. Reopen it there to see this turn. "
-  + "這個對話也開在 Mac 上的 Claude 裡，在 Mac 上要重新打開這個對話才看得到這次的內容。";
+const OPEN_ON_MAC_NOTICE = "This conversation is also open in Claude on your Mac. When this turn ends, Claude there picks it up; reopen the conversation on the Mac to see it. "
+  + "這個對話也開在 Mac 上的 Claude 裡。這一輪結束後，Mac 上的 Claude 會接上這次的內容；要在 Mac 上重新打開這個對話才看得到文字。";
+// How long the transcript must stay unchanged after a phone turn before the Claude app's
+// process for the conversation is ended, and the CPU use above which that process counts as busy.
+const MAC_SYNC_DELAY_MS = 5000;
+const MAC_BUSY_CPU_PERCENT = 5;
+// The Claude app runs Claude Code from here; a claude started in a terminal is never ended.
+const CLAUDE_APP_CODE_PATH = "/Application Support/Claude/claude-code/";
 const STALL_NOTICE = "Claude on your Mac has not started yet. A macOS window may be waiting for you to allow access on the Mac. "
   + "Mac 上的 Claude 還沒開始，可能有系統視窗在 Mac 上等你按「允許」。";
 const STALL_FAILED_MESSAGE = "Claude on your Mac did not start within 3 minutes, so this turn was stopped. "
@@ -85,38 +91,54 @@ function claudeModelList() {
 }
 
 // The phone's model choice as CLI flags. A model that is not on the Claude list (an older app
-// sends its Codex model) leaves both to Claude Code's own defaults.
+// sends its Codex model) leaves both to Claude Code's own defaults. Full Access on the phone
+// (approval policy "never") lets Claude run tools without asking.
 function claudeRuntimeChoice(params) {
   const model = typeof params?.model === "string" ? params.model.trim() : "";
   const effort = typeof params?.effort === "string" ? params.effort.trim() : "";
+  const permissionMode = params?.approvalPolicy === "never" ? "bypassPermissions" : null;
   if (!CLAUDE_MODELS.some((entry) => entry.model === model)) {
-    return { model: null, effort: null };
+    return { model: null, effort: null, permissionMode };
   }
   return {
     model: model === "default" ? null : model,
     effort: CLAUDE_EFFORTS.includes(effort) ? effort : null,
+    permissionMode,
   };
 }
 
-// Lists `pid command` lines of the Mac's processes (used to spot a conversation open elsewhere).
+// Lists `pid %cpu command` lines of the Mac's processes (used to spot a conversation open elsewhere).
 function listProcessCommands() {
   return new Promise((resolve) => {
-    execFile("ps", ["-axww", "-o", "pid=,command="], { timeout: 3000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
+    execFile("ps", ["-axww", "-o", "pid=,%cpu=,command="], { timeout: 3000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
       resolve(error ? "" : String(stdout || ""));
     });
   });
 }
 
-// Whether another Claude Code process (the Claude app or a terminal) has this conversation open.
-function isOpenInOtherClaude(processList, sessionId, ownPid) {
+// Other Claude Code processes (the Claude app or a terminal) that have this conversation open.
+function findOtherClaude(processList, sessionId, ownPid) {
   const pattern = new RegExp(`--(?:resume|session-id)[= ]${sessionId.replace(/[^0-9a-f-]/gi, "")}(?:\\s|$)`);
-  return processList.split("\n").some((line) => {
-    const match = line.trim().match(/^(\d+)\s+(.*)$/);
-    return Boolean(match)
-      && Number(match[1]) !== ownPid
-      && /claude/i.test(match[2])
-      && pattern.test(match[2]);
-  });
+  const found = [];
+  for (const line of processList.split("\n")) {
+    // `ps` prints %cpu with a decimal point ("0.0"), which tells it apart from the command.
+    const match = line.trim().match(/^(\d+)\s+(?:(\d+\.\d+)\s+)?(.*)$/);
+    if (!match || Number(match[1]) === ownPid || !/claude/i.test(match[3]) || !pattern.test(match[3])) {
+      continue;
+    }
+    found.push({ pid: Number(match[1]), cpu: match[2] == null ? 0 : Number(match[2]), command: match[3] });
+  }
+  return found;
+}
+
+function isOpenInOtherClaude(processList, sessionId, ownPid) {
+  return findOtherClaude(processList, sessionId, ownPid).length > 0;
+}
+
+// The Claude app's own Claude Code process for the conversation (not its launcher, not a terminal).
+function claudeAppProcesses(processList, sessionId, ownPid) {
+  return findOtherClaude(processList, sessionId, ownPid)
+    .filter((entry) => entry.command.includes(CLAUDE_APP_CODE_PATH) && !entry.command.includes("/Helpers/"));
 }
 
 function safeParse(rawMessage) {
@@ -212,6 +234,8 @@ function createClaudeThreadRouter({
   runTurn = null,
   notifyMac = () => {},
   listProcesses = listProcessCommands,
+  killProcess = (pid) => process.kill(pid, "SIGTERM"),
+  setTimer = setTimeout,
   fileSystem = fs,
   now = () => Date.now(),
   logger = console,
@@ -259,6 +283,35 @@ function createClaudeThreadRouter({
       sendNotice(entry.threadId, entry.live.turn.id, OPEN_ON_MAC_NOTICE);
       logger.log(`${logPrefix}[claude] conversation is also open in Claude on the Mac`);
     }
+  }
+
+  // The Claude app keeps a conversation in memory and never rereads it, so a message typed there
+  // after a phone turn would branch off before that turn. Once the phone turn has settled, the
+  // app's idle process for the conversation is ended; the app starts a new one from the
+  // transcript the next time it is used there.
+  function syncClaudeAppAfterTurn(sessionId, threadId) {
+    const stampAtEnd = transcriptStamp(threadId);
+    setTimer(async () => {
+      try {
+        if (running.has(sessionId) || transcriptStamp(threadId) !== stampAtEnd) {
+          return;
+        }
+        const processes = claudeAppProcesses(await listProcesses(), sessionId, processPool?.pidOf(sessionId) ?? null);
+        if (processes.length === 0) {
+          return;
+        }
+        if (processes.some((entry) => entry.cpu > MAC_BUSY_CPU_PERCENT)) {
+          logger.log(`${logPrefix}[claude] Claude on the Mac is busy; it was not handed this turn`);
+          return;
+        }
+        for (const entry of processes) {
+          killProcess(entry.pid);
+        }
+        logger.log(`${logPrefix}[claude] Claude on the Mac will pick up this turn`);
+      } catch (error) {
+        logger.warn(`${logPrefix}[claude] could not hand the turn to Claude on the Mac: ${error?.message || error}`);
+      }
+    }, MAC_SYNC_DELAY_MS);
   }
 
   // ── Turns ─────────────────────────────────────────────────
@@ -430,8 +483,8 @@ function createClaudeThreadRouter({
     const entry = { threadId, cwd, live, title: summary?.title || "New Claude chat", controller: null };
     running.set(sessionId, entry);
     send({ method: "turn/started", params: { threadId, turnId, turn: { id: turnId, status: "inProgress", items: [] } } });
-    const { model, effort } = claudeRuntimeChoice(params);
-    logger.log(`${logPrefix}[claude] turn started (model ${model || "default"}, effort ${effort || "default"})`);
+    const { model, effort, permissionMode } = claudeRuntimeChoice(params);
+    logger.log(`${logPrefix}[claude] turn started (model ${model || "default"}, effort ${effort || "default"}${permissionMode ? ", full access" : ""})`);
     if (resume) {
       noticeIfOpenOnMac(sessionId, entry).catch(() => {});
     }
@@ -443,6 +496,7 @@ function createClaudeThreadRouter({
       resume,
       model,
       effort,
+      permissionMode,
       content,
       messageUuid: turnId,
       transcriptStamp: () => transcriptStamp(threadId),
@@ -463,6 +517,9 @@ function createClaudeThreadRouter({
       onDone: (outcome) => {
         if (newSessions.has(sessionId) && store.findSession(threadId)) {
           newSessions.delete(sessionId);
+        }
+        if (!outcome.stalled) {
+          syncClaudeAppAfterTurn(sessionId, threadId);
         }
         if (outcome.stalled) {
           finishTurn(sessionId, "failed", STALL_FAILED_MESSAGE);
@@ -771,6 +828,7 @@ function createClaudeThreadRouter({
 module.exports = {
   CLAUDE_PROVIDERS_PARAM,
   claudeRuntimeChoice,
+  claudeAppProcesses,
   createClaudeThreadRouter,
   isOpenInOtherClaude,
   permissionDecisionAllows,

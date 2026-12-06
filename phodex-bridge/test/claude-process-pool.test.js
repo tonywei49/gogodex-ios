@@ -275,6 +275,19 @@ test("the chosen model and effort reach the CLI, and a new choice starts a new p
   assert.ok(!claude.spawned[1].args.includes("--effort"));
 });
 
+test("Full Access reaches the CLI as a permission mode, and changing it starts a new process", async () => {
+  const { claude, pool } = setup();
+  turn(pool, { permissionMode: "bypassPermissions" });
+  const args = claude.spawned[0].args;
+  assert.equal(args[args.indexOf("--permission-mode") + 1], "bypassPermissions");
+  claude.spawned[0].print({ type: "result", is_error: false });
+
+  turn(pool);
+  await flush();
+  assert.equal(claude.spawned.length, 2);
+  assert.ok(!claude.spawned[1].args.includes("--permission-mode"));
+});
+
 test("a turn the CLI does not take in is reported, then given up", async () => {
   const { claude, timers, pool } = setup();
   let stalls = 0;

@@ -7,19 +7,19 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { claudeRuntimeChoice, isOpenInOtherClaude } = require("../src/claude-thread-router");
+const { claudeRuntimeChoice, isOpenInOtherClaude, claudeAppProcesses } = require("../src/claude-thread-router");
 const { toModelList } = require("../src/antigravity-thread-router");
 
 const SESSION = "7dca61ce-a165-404e-9068-c05d4465937d";
 
 test("a Claude model picked on the phone becomes CLI flags", () => {
-  assert.deepEqual(claudeRuntimeChoice({ model: "opus", effort: "max" }), { model: "opus", effort: "max" });
-  assert.deepEqual(claudeRuntimeChoice({ model: "default", effort: "low" }), { model: null, effort: "low" });
+  assert.deepEqual(claudeRuntimeChoice({ model: "opus", effort: "max" }), { model: "opus", effort: "max", permissionMode: null });
+  assert.deepEqual(claudeRuntimeChoice({ model: "default", effort: "low" }), { model: null, effort: "low", permissionMode: null });
 });
 
 test("an older app's Codex model leaves Claude on its own defaults", () => {
-  assert.deepEqual(claudeRuntimeChoice({ model: "gpt-6.2-sol", effort: "medium" }), { model: null, effort: null });
-  assert.deepEqual(claudeRuntimeChoice({}), { model: null, effort: null });
+  assert.deepEqual(claudeRuntimeChoice({ model: "gpt-6.2-sol", effort: "medium" }), { model: null, effort: null, permissionMode: null });
+  assert.deepEqual(claudeRuntimeChoice({}), { model: null, effort: null, permissionMode: null });
 });
 
 test("a conversation open in another Claude process is spotted, but not the bridge's own", () => {
@@ -45,4 +45,22 @@ test("Antigravity's config options become a model list", () => {
   ]);
   assert.deepEqual(list.data[0].supportedReasoningEfforts.map((effort) => effort.reasoningEffort), ["low", "high"]);
   assert.equal(list.data[0].defaultReasoningEffort, "high");
+});
+
+test("Full Access on the phone lets Claude run tools without asking", () => {
+  assert.equal(claudeRuntimeChoice({ approvalPolicy: "never" }).permissionMode, "bypassPermissions");
+  assert.equal(claudeRuntimeChoice({ model: "sonnet", approvalPolicy: "never" }).permissionMode, "bypassPermissions");
+  assert.equal(claudeRuntimeChoice({ approvalPolicy: "on-request" }).permissionMode, null);
+});
+
+test("only the Claude app's own idle-or-busy process is picked to hand a phone turn to", () => {
+  const app = "/Users/me/Library/Application Support/Claude/claude-code/2.1.335/x/claude.app/Contents/MacOS/claude";
+  const list = [
+    `100  0.0 /Applications/Claude.app/Contents/Helpers/disclaimer --pgroup -- ${app} --resume=${SESSION}`,
+    `101  0.3 ${app} --output-format stream-json --resume=${SESSION}`,
+    `102  0.0 claude --resume ${SESSION}`,
+    `202 12.0 /Users/me/.local/bin/claude -p --resume ${SESSION}`,
+  ].join("\n");
+  assert.deepEqual(claudeAppProcesses(list, SESSION, 202).map((entry) => [entry.pid, entry.cpu]), [[101, 0.3]]);
+  assert.equal(isOpenInOtherClaude(`102  0.0 claude --resume ${SESSION}`, SESSION, 202), true);
 });
