@@ -172,18 +172,67 @@ test("does not show a stop marker as a prompt", () => {
   assert.equal(turns[0].items.length, 2);
 });
 
-test("pages turns newest first with a numeric cursor", async () => {
+test("pages turns newest first from the end of the transcript", async () => {
   const { store } = makeStore();
   const threadId = `claude-${SESSION_ID}`;
 
   const firstPage = await store.listTurns(threadId, { limit: 1, sortDirection: "desc" });
   assert.equal(firstPage.data.length, 1);
   assert.equal(firstPage.data[0].items[0].content[0].text, "/review auth");
-  assert.equal(firstPage.nextCursor, "1");
+  assert.match(firstPage.nextCursor, /^b\d+$/);
 
   const secondPage = await store.listTurns(threadId, { limit: 1, cursor: firstPage.nextCursor, sortDirection: "desc" });
   assert.equal(secondPage.data[0].items[0].content[0].text, "Fix the login bug");
+  assert.deepEqual(secondPage.data[0].items.map((item) => item.status).filter(Boolean), ["failed", "completed"]);
   assert.equal(secondPage.nextCursor, null);
+});
+
+test("still pages oldest first and with a numeric cursor", async () => {
+  const { store } = makeStore();
+  const threadId = `claude-${SESSION_ID}`;
+
+  const oldestFirst = await store.listTurns(threadId, { limit: 1, sortDirection: "asc" });
+  assert.equal(oldestFirst.data[0].items[0].content[0].text, "Fix the login bug");
+  assert.equal(oldestFirst.nextCursor, "1");
+
+  const numericCursor = await store.listTurns(threadId, { limit: 1, cursor: "1", sortDirection: "desc" });
+  assert.equal(numericCursor.data[0].items[0].content[0].text, "Fix the login bug");
+  assert.equal(numericCursor.nextCursor, null);
+});
+
+test("pages a long transcript from its end the same as reading it whole", async () => {
+  const projectsDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-store-"));
+  const sessionId = "44444444-2222-3333-4444-555555555555";
+  const records = [];
+  for (let turn = 0; turn < 23; turn += 1) {
+    // Some prompts are longer than a read block, some lines are bookkeeping, one turn is steered.
+    records.push(userRecord(`u${turn}`, `prompt ${turn} ${"x".repeat(turn % 7 === 3 ? 700 * 1024 : 40)}`));
+    records.push({ type: "file-history-snapshot", note: "y".repeat(turn % 5 === 0 ? 300 * 1024 : 10) });
+    records.push(assistantRecord(`a${turn}`, { type: "tool_use", id: `tool-${turn}`, name: "Bash", input: { command: "ls" } }));
+    records.push(userRecord(`r${turn}`, [{ type: "tool_result", tool_use_id: `tool-${turn}`, is_error: turn % 2 === 0, content: "out" }]));
+    if (turn % 4 === 1) {
+      records.push({ type: "attachment", uuid: `q${turn}`, attachment: { type: "queued_command", prompt: "and more" } });
+    }
+    records.push(assistantRecord(`b${turn}`, { type: "text", text: `answer ${turn}` }));
+  }
+  writeSession(projectsDir, "-Users-me-app", sessionId, records);
+  const store = createClaudeSessionStore({ projectsDir, appSessionsDir: path.join(projectsDir, "none"), logger: quietLogger });
+  const threadId = `claude-${sessionId}`;
+
+  const paged = [];
+  let cursor;
+  let pages = 0;
+  do {
+    const page = await store.listTurns(threadId, { limit: 5, cursor, sortDirection: "desc" });
+    assert.ok(page.data.length > 0 && page.data.length <= 5);
+    paged.push(...page.data);
+    cursor = page.nextCursor;
+    pages += 1;
+  } while (cursor && pages < 20);
+
+  const whole = (await store.readThread(threadId, { includeTurns: true })).turns;
+  assert.equal(pages, 5);
+  assert.deepEqual(paged.reverse(), whole);
 });
 
 function makeRouter(options = {}) {

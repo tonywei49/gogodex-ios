@@ -20,6 +20,10 @@ const HEAD_BYTES = 256 * 1024;
 // A first message with an image is one long line; the head is read on to its end, up to this.
 const MAX_HEAD_SCAN_BYTES = 8 * 1024 * 1024;
 const TAIL_BYTES = 256 * 1024;
+// Block size for reading a transcript backwards, newest turns first.
+const BACKWARD_BLOCK_BYTES = 512 * 1024;
+// Cursors of pages read from the end of a transcript: "b" + the byte offset the next page ends at.
+const BYTE_CURSOR_PREFIX = "b";
 const DEFAULT_MAX_THREADS = 200;
 const MAX_TITLE_LENGTH = 80;
 const MAX_PREVIEW_LENGTH = 160;
@@ -314,6 +318,98 @@ function scanHeadLines(fileSystem, filePath, size, onLine) {
   }
 }
 
+// True for transcript lines that can add to a turn; bulky bookkeeping lines are skipped unparsed.
+// Takes a line as a string or as a Buffer.
+function isTurnLine(line) {
+  const opensRecord = typeof line === "string" ? line.startsWith('{"') : line[0] === 0x7b && line[1] === 0x22;
+  return opensRecord && (line.includes('"type":"user"') || line.includes('"type":"assistant"')
+    || line.includes('"queued_command"'));
+}
+
+// Calls `onLine(line, offset)` with whole lines (as Buffers) and their byte offsets, walking back
+// from byte `end` to the start of the file, until it returns false. `end` must be a line boundary.
+function scanLinesBackward(fileSystem, filePath, end, onLine) {
+  const handle = fileSystem.openSync(filePath, "r");
+  try {
+    let position = end;
+    // The end of a line whose beginning lies in a block not read yet.
+    let rest = Buffer.alloc(0);
+    while (position > 0) {
+      const start = Math.max(0, position - BACKWARD_BLOCK_BYTES);
+      const block = Buffer.alloc(position - start);
+      if (fileSystem.readSync(handle, block, 0, block.length, start) !== block.length) {
+        return;
+      }
+      const buffer = rest.length > 0 ? Buffer.concat([block, rest]) : block;
+      let lineEnd = buffer.length;
+      rest = Buffer.alloc(0);
+      while (lineEnd > 0) {
+        // Skip the line's own trailing newline when looking for the one before it.
+        const newline = lineEnd >= 2 ? buffer.lastIndexOf(10, lineEnd - 2) : -1;
+        if (newline < 0 && start > 0) {
+          rest = buffer.subarray(0, lineEnd);
+          break;
+        }
+        const lineStart = newline + 1;
+        if (onLine(buffer.subarray(lineStart, lineEnd), start + lineStart) === false) {
+          return;
+        }
+        lineEnd = lineStart;
+      }
+      position = start;
+    }
+  } finally {
+    fileSystem.closeSync(handle);
+  }
+}
+
+// Reads the newest `limit` turns that start before byte `end`, without touching the rest of the
+// transcript. Returns them newest first, with the cursor for the page before them (null at the start).
+function readNewestTurns(fileSystem, filePath, end, limit) {
+  const records = [];
+  let prompts = 0;
+  let pageStart = 0;
+  let hasOlder = false;
+  scanLinesBackward(fileSystem, filePath, end, (line, offset) => {
+    if (!isTurnLine(line)) {
+      return true;
+    }
+    const record = safeParse(line.toString("utf8"));
+    if (!record || record.isSidechain) {
+      return true;
+    }
+    if (prompts >= limit) {
+      hasOlder = true;
+      return false;
+    }
+    records.push(record);
+    // Every turn opens with a prompt, so the page starts at its oldest prompt.
+    if (readUserPromptText(record)) {
+      prompts += 1;
+      pageStart = offset;
+    }
+    return true;
+  });
+  const builder = createTurnBuilder();
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    builder.add(records[index]);
+  }
+  return {
+    data: builder.finish().reverse(),
+    nextCursor: hasOlder ? `${BYTE_CURSOR_PREFIX}${pageStart}` : null,
+  };
+}
+
+// The byte offset a newest-first page ends at: the transcript's end for the first page, the
+// offset in a byte cursor after that. Null for cursors this store did not issue as byte cursors.
+function readByteCursor(cursor, size) {
+  if (cursor == null || cursor === "") {
+    return size;
+  }
+  const match = /^b(\d+)$/.exec(String(cursor));
+  return match ? Math.min(Number(match[1]), size) : null;
+}
+
 // Reads only the head and tail of a transcript: enough for the listing without loading 50 MB files.
 function summarizeSessionFile(fileSystem, filePath, stat) {
   const sessionId = path.basename(filePath, ".jsonl");
@@ -559,12 +655,9 @@ function createClaudeSessionStore({
     const input = fileSystem.createReadStream(summary.filePath, { encoding: "utf8" });
     const lines = readline.createInterface({ input, crlfDelay: Infinity });
     for await (const line of lines) {
-      // Skip bulky bookkeeping records without parsing them.
-      if (!line.startsWith('{"') || (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')
-        && !line.includes('"queued_command"'))) {
-        continue;
+      if (isTurnLine(line)) {
+        builder.add(safeParse(line));
       }
-      builder.add(safeParse(line));
     }
     const turns = builder.finish();
     parsedSessions.delete(summary.sessionId);
@@ -594,9 +687,18 @@ function createClaudeSessionStore({
     return thread;
   }
 
-  // Pages turns like Codex thread/turns/list; the cursor is the number of turns already returned.
+  // Pages turns like Codex thread/turns/list. Newest-first pages are read from the end of the
+  // transcript, so opening a huge conversation only costs its last turns; their cursor is a byte
+  // offset, which stays valid while Claude keeps appending. Other requests read the whole
+  // transcript, with the number of turns already returned as the cursor.
   async function listTurns(threadId, { limit, cursor, sortDirection = "desc" } = {}) {
     const summary = requireSummary(threadId);
+    if (sortDirection !== "asc" && Number.isInteger(limit) && limit > 0) {
+      const end = readByteCursor(cursor, fileSystem.statSync(summary.filePath).size);
+      if (end != null) {
+        return readNewestTurns(fileSystem, summary.filePath, end, limit);
+      }
+    }
     const turns = await readTurns(summary);
     const ordered = sortDirection === "asc" ? turns : [...turns].reverse();
     const offset = Math.max(0, Number.parseInt(cursor, 10) || 0);
