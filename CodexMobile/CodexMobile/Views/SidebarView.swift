@@ -34,6 +34,7 @@ struct SidebarView: View {
     @State private var lastGroupedThreadsFingerprint: Int = 0
     @State private var lastDiffFingerprint: Int = 0
     @State private var lastBadgeFingerprint: Int = 0
+    @AppStorage("gogodex.sidebar.harness") private var selectedHarnessRaw = SidebarHarness.codex.rawValue
 
     var body: some View {
         let diffTotalsByThreadID = cachedDiffTotals
@@ -43,6 +44,12 @@ struct SidebarView: View {
                 showsCloseButton: showsInlineCloseButton,
                 onClose: onClose
             )
+
+            if availableHarnesses.count > 1 {
+                SidebarHarnessPicker(harnesses: availableHarnesses, selection: harnessSelection)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+            }
 
             SidebarSearchField(text: $searchText, isActive: $isSearchActive)
                 .padding(.horizontal, 16)
@@ -72,7 +79,7 @@ struct SidebarView: View {
                 isFiltering: !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 isConnected: codex.isConnected,
                 isCreatingThread: isCreatingThread,
-                threads: codex.threads,
+                threads: harnessThreads,
                 groups: groupedThreads,
                 selectedThread: selectedThread,
                 bottomContentInset: 0,
@@ -82,10 +89,6 @@ struct SidebarView: View {
                 onSelectThread: selectThread,
                 onCreateThreadInProjectGroup: { group in
                     handleNewChatTap(preferredProjectPath: group.projectPath)
-                },
-                onCreateAntigravityThreadInProjectGroup: { group in
-                    guard let projectPath = group.projectPath else { return }
-                    handleNewAntigravityChatTap(projectPath: projectPath)
                 },
                 onArchiveProjectGroup: { group in
                     projectGroupPendingArchive = group
@@ -156,6 +159,9 @@ struct SidebarView: View {
         }
         .onChange(of: searchText) { _, _ in
             debugSidebarLog("search changed queryLength=\(searchText.count)")
+            rebuildGroupedThreads()
+        }
+        .onChange(of: selectedHarness) { _, _ in
             rebuildGroupedThreads()
         }
         .onChange(of: codex.pinnedThreadIDs) { _, _ in
@@ -288,7 +294,16 @@ struct SidebarView: View {
         activeSidebarSheet = .localFolderBrowser
     }
 
+    // Starts a chat with the agent picked at the top of the sidebar.
     private func handleNewChatTap(preferredProjectPath: String?) {
+        if let provider = selectedHarness.agentProvider {
+            guard let preferredProjectPath else {
+                createThreadErrorMessage = "Choose a project folder for this \(selectedHarness.title) chat."
+                return
+            }
+            handleNewAgentChatTap(provider: provider, projectPath: preferredProjectPath)
+            return
+        }
         createThreadErrorMessage = nil
         isCreatingThread = true
         onNewChatCreationStateChange(true)
@@ -313,8 +328,9 @@ struct SidebarView: View {
         }
     }
 
-    // Starts an Antigravity CLI conversation in the project; the bridge runs it through `agy acp`.
-    private func handleNewAntigravityChatTap(projectPath: String) {
+    // Starts a Claude Code or Antigravity CLI conversation in the project; the bridge runs it with
+    // that agent's CLI on the Mac.
+    private func handleNewAgentChatTap(provider: String, projectPath: String) {
         createThreadErrorMessage = nil
         isCreatingThread = true
         onNewChatCreationStateChange(true)
@@ -326,12 +342,12 @@ struct SidebarView: View {
             }
 
             do {
-                let thread = try await codex.startAntigravityThread(projectPath: projectPath)
+                let thread = try await codex.startAgentThread(provider: provider, projectPath: projectPath)
                 onOpenThread(thread)
             } catch {
                 guard let message = codex.userFacingTurnErrorMessageForFooter(from: error) else { return }
                 codex.lastErrorMessage = message
-                createThreadErrorMessage = message.isEmpty ? "Unable to start an Antigravity chat right now." : message
+                createThreadErrorMessage = message.isEmpty ? "Unable to start this chat right now." : message
             }
         }
     }
@@ -425,11 +441,12 @@ struct SidebarView: View {
     private func rebuildGroupedThreads() {
         let startedAt = Date()
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let harnessSource = harnessThreads
         let source: [CodexThread]
         if query.isEmpty {
-            source = codex.threads
+            source = harnessSource
         } else {
-            source = codex.threads.filter {
+            source = harnessSource.filter {
                 $0.displayTitle.localizedCaseInsensitiveContains(query)
                 || ($0.preview?.localizedCaseInsensitiveContains(query) ?? false)
                 || $0.projectDisplayName.localizedCaseInsensitiveContains(query)
@@ -449,6 +466,7 @@ struct SidebarView: View {
     private func groupingFingerprint(query: String, source: [CodexThread]) -> Int {
         var hasher = Hasher()
         hasher.combine(query)
+        hasher.combine(selectedHarness)
         hasher.combine(codex.pinnedThreadIDs)
         for thread in source {
             hasher.combine(thread)
@@ -549,6 +567,28 @@ struct SidebarView: View {
         SidebarThreadGrouping.makeProjectChoices(from: codex.threads)
     }
 
+    private var availableHarnesses: [SidebarHarness] {
+        SidebarHarness.available(in: codex.threads, startableProviders: codex.startableAgentProviders)
+    }
+
+    // Falls back to Codex when the paired Mac has nothing for the remembered agent.
+    private var selectedHarness: SidebarHarness {
+        let stored = SidebarHarness(rawValue: selectedHarnessRaw) ?? .codex
+        return availableHarnesses.contains(stored) ? stored : .codex
+    }
+
+    private var harnessSelection: Binding<SidebarHarness> {
+        Binding(
+            get: { selectedHarness },
+            set: { selectedHarnessRaw = $0.rawValue }
+        )
+    }
+
+    private var harnessThreads: [CodexThread] {
+        let harness = selectedHarness
+        return codex.threads.filter { SidebarHarness.of($0) == harness }
+    }
+
     private var canCreateThread: Bool {
         codex.isConnected && codex.isInitialized
     }
@@ -580,6 +620,7 @@ private extension SidebarView {
         case .newChatProjectPicker:
             SidebarNewChatProjectPickerSheet(
                 choices: newChatProjectChoices,
+                agentTitle: selectedHarness.agentProvider == nil ? nil : selectedHarness.title,
                 onSelectProject: { projectPath in
                     activeSidebarSheet = nil
                     handleNewChatTap(preferredProjectPath: projectPath)

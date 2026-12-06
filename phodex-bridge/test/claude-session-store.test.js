@@ -111,6 +111,17 @@ test("replays a transcript as turns with messages, reasoning and tool calls", ()
   assert.equal(second.items[1].text, "Looks good.");
 });
 
+test("does not show a stop marker as a prompt", () => {
+  const turns = buildTurns([
+    userRecord("u1", "Count to 300"),
+    assistantRecord("a1", { type: "text", text: "One, two" }),
+    userRecord("x1", [{ type: "text", text: "[Request interrupted by user]" }]),
+  ]);
+
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].items.length, 2);
+});
+
 test("pages turns newest first with a numeric cursor", async () => {
   const { store } = makeStore();
   const threadId = `claude-${SESSION_ID}`;

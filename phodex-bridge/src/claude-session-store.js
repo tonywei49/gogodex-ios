@@ -1,11 +1,12 @@
 // FILE: claude-session-store.js
-// Purpose: Read-only view of the local Claude Code sessions in ~/.claude/projects, shaped like Codex
-//          threads and turns so the phone can browse Claude conversations next to Codex ones.
+// Purpose: View of the local Claude Code sessions in ~/.claude/projects, shaped like Codex threads
+//          and turns so the phone can browse Claude conversations next to Codex ones.
 //          Claude Code writes one JSONL transcript per session; this store reads those files
-//          directly (no Claude process is started) and never writes to them.
+//          directly (no Claude process is started) and never writes to them. Continuing a
+//          conversation is the Claude Code CLI's job (see claude-cli-runner.js).
 // Layer: Bridge helper
-// Exports: createClaudeSessionStore, isClaudeThreadId, CLAUDE_THREAD_ID_PREFIX,
-//          CLAUDE_READ_ONLY_MESSAGE
+// Exports: createClaudeSessionStore, isClaudeThreadId, toClaudeSessionId, toClaudeThreadId,
+//          describeToolUse, CLAUDE_THREAD_ID_PREFIX, CLAUDE_READ_ONLY_MESSAGE
 // Depends on: fs, os, path, readline
 
 const fs = require("fs");
@@ -95,7 +96,8 @@ function readUserPromptText(record) {
     text = parts.join("\n");
   }
   text = text.trim();
-  if (!text || /^<local-command-(stdout|stderr|caveat)>/.test(text)) {
+  // The CLI records a stop as "[Request interrupted by user…]"; it is a marker, not a prompt.
+  if (!text || /^<local-command-(stdout|stderr|caveat)>/.test(text) || /^\[Request interrupted by user[^\]]*\]$/.test(text)) {
     return "";
   }
   return cleanCommandText(text).trim();
@@ -313,7 +315,7 @@ function summarizeSessionFile(fileSystem, filePath, stat) {
   };
 }
 
-function toThreadObject(summary) {
+function toThreadObject(summary, { writable = false } = {}) {
   return {
     id: toThreadId(summary.sessionId),
     title: summary.title,
@@ -325,7 +327,7 @@ function toThreadObject(summary) {
     modelProvider: "anthropic",
     metadata: {
       provider: CLAUDE_PROVIDER,
-      readOnly: true,
+      readOnly: !writable,
       claudeSessionId: summary.sessionId,
     },
   };
@@ -335,9 +337,11 @@ function createClaudeSessionStore({
   projectsDir = path.join(os.homedir(), ".claude", "projects"),
   fileSystem = fs,
   maxThreads = DEFAULT_MAX_THREADS,
+  writable = false,
   logger = console,
   logPrefix = "[remodex]",
 } = {}) {
+  const threadOptions = { writable };
   // filePath -> { mtimeMs, size, summary }
   const summaryCache = new Map();
   // sessionId -> { mtimeMs, size, turns }
@@ -408,7 +412,7 @@ function createClaudeSessionStore({
 
   // Newest Claude sessions as Codex-shaped thread objects.
   function listThreads() {
-    return readSummaries().slice(0, maxThreads).map(toThreadObject);
+    return readSummaries().slice(0, maxThreads).map((summary) => toThreadObject(summary, threadOptions));
   }
 
   function findSummary(threadId) {
@@ -461,7 +465,7 @@ function createClaudeSessionStore({
 
   async function readThread(threadId, { includeTurns = false } = {}) {
     const summary = requireSummary(threadId);
-    const thread = toThreadObject(summary);
+    const thread = toThreadObject(summary, threadOptions);
     if (includeTurns) {
       thread.turns = await readTurns(summary);
     }
@@ -480,7 +484,13 @@ function createClaudeSessionStore({
     return { data, nextCursor: nextOffset < ordered.length ? String(nextOffset) : null };
   }
 
+  // The session's listing summary (cwd, title, transcript path), or null when it has no transcript.
+  function findSession(threadId) {
+    return findSummary(threadId);
+  }
+
   return {
+    findSession,
     listThreads,
     listTurns,
     readThread,
@@ -492,5 +502,8 @@ module.exports = {
   CLAUDE_READ_ONLY_MESSAGE,
   CLAUDE_THREAD_ID_PREFIX,
   createClaudeSessionStore,
+  describeToolUse,
   isClaudeThreadId,
+  toClaudeSessionId: toSessionId,
+  toClaudeThreadId: toThreadId,
 };

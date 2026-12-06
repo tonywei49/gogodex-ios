@@ -296,9 +296,14 @@ extension CodexThread {
         id
     }
 
-    // Claude Code conversations the bridge lists next to Codex threads; the phone can only read them.
+    // Claude Code conversations the bridge lists next to Codex threads.
     var isClaudeSession: Bool {
         metadata?["provider"]?.stringValue == "claude"
+    }
+
+    // Older bridges only show Claude conversations; newer ones continue them with the Claude Code CLI.
+    var isReadOnlyClaudeSession: Bool {
+        isClaudeSession && metadata?["readOnly"]?.boolValue != false
     }
 
     // The id `claude --resume` takes, for Claude Code conversations.

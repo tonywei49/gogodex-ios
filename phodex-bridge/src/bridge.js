@@ -23,7 +23,12 @@ const {
 } = require("./thread-list-relay");
 const { ACTIVE_WRITER_PATTERN, createThreadOwnershipTracker } = require("./thread-ownership");
 const { createClaudeSessionStore } = require("./claude-session-store");
-const { createClaudeThreadRouter, readClaudeSessionsEnabledFromEnv } = require("./claude-thread-router");
+const {
+  createClaudeThreadRouter,
+  readClaudeSessionsEnabledFromEnv,
+  readClaudeWritableFromEnv,
+} = require("./claude-thread-router");
+const { createPhoneTurnNotifier } = require("./mac-notifier");
 const { createAntigravityThreadRouter, readAntigravityEnabledFromEnv } = require("./antigravity-thread-router");
 
 // Codex allows one writer per thread. Hand phone-held threads back once the phone moves on so
@@ -244,11 +249,15 @@ function startBridge({
     logPrefix: "[remodex]",
   });
   const threadOwnership = createThreadOwnershipTracker({ logPrefix: "[remodex]" });
-  // Read-only Claude Code conversations, answered by the bridge and shown to apps that ask for them.
+  // Claude Code conversations, answered by the bridge and shown to apps that ask for them; turns
+  // from the phone run the Claude Code CLI on this Mac.
+  const claudeWritable = readClaudeWritableFromEnv(process.env);
   const claudeThreadRouter = createClaudeThreadRouter({
-    store: createClaudeSessionStore({ logPrefix: "[remodex]" }),
+    store: createClaudeSessionStore({ writable: claudeWritable, logPrefix: "[remodex]" }),
     sendResponse: (rawMessage) => sendApplicationResponse(rawMessage),
     enabled: readClaudeSessionsEnabledFromEnv(process.env),
+    writable: claudeWritable,
+    notifyMac: createPhoneTurnNotifier(),
     logPrefix: "[remodex]",
   });
   // Antigravity conversations: CLI ones are continued through `agy acp`, desktop ones are listed only.
@@ -554,6 +563,7 @@ function startBridge({
     phoneRequestTracer.stop();
     clearInterval(threadReleaseTimer);
     antigravityThreadRouter.stop();
+    claudeThreadRouter.stop();
     if (socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) {
       socket.close();
     }
@@ -727,6 +737,13 @@ function startBridge({
       .then(async (result) => {
         const withClaude = wantsClaude ? claudeThreadRouter.mergeIntoThreadList(result) : result;
         const merged = wantsAntigravity ? await antigravityThreadRouter.mergeIntoThreadList(withClaude) : withClaude;
+        if (wantsClaude || wantsAntigravity) {
+          // Tells the app which agents it can start new chats with on this Mac.
+          merged.gogodexStartableProviders = [
+            ...(wantsClaude && claudeThreadRouter.canStartThreads() ? ["claude"] : []),
+            ...(wantsAntigravity && antigravityThreadRouter.canStartThreads() ? ["antigravity"] : []),
+          ];
+        }
         sendApplicationResponse(JSON.stringify({ id: request.id, result: merged }));
       })
       .catch((error) => {

@@ -2055,7 +2055,7 @@ extension CodexService {
                         // Completed item payloads are authoritative snapshots; replace streamed deltas.
                         messagesByThread[threadId]?[index].text = incoming
                     } else {
-                        let merged = mergeAssistantDelta(existingText: existing, incomingDelta: incoming)
+                        let merged = mergeStreamingDelta(threadId: threadId, existingText: existing, incomingDelta: incoming)
                         messagesByThread[threadId]?[index].text = merged
                     }
                 }
@@ -2660,7 +2660,8 @@ extension CodexService {
         }
 
         let existingText = threadMessages[targetIndex].text
-        threadMessages[targetIndex].text = mergeAssistantDelta(
+        threadMessages[targetIndex].text = mergeStreamingDelta(
+            threadId: threadId,
             existingText: existingText,
             incomingDelta: delta
         )
@@ -2908,7 +2909,8 @@ extension CodexService {
         }
 
         let currentText = messagesByThread[threadId]?[messageIndex].text ?? ""
-        let nextText = mergeAssistantDelta(
+        let nextText = mergeStreamingDelta(
+            threadId: threadId,
             existingText: currentText,
             incomingDelta: delta
         )
@@ -2977,7 +2979,7 @@ extension CodexService {
         }
 
         let currentText = threadMessages[targetIndex].text
-        let nextText = mergeAssistantDelta(existingText: currentText, incomingDelta: delta)
+        let nextText = mergeStreamingDelta(threadId: threadId, existingText: currentText, incomingDelta: delta)
         let didResolveItemId = threadMessages[targetIndex].itemId == nil && normalizedItemId != nil
 
         guard nextText != currentText || threadMessages[targetIndex].isStreaming || didResolveItemId else {
@@ -4151,7 +4153,8 @@ extension CodexService {
            !pendingAssistantDeltaStreamOrder.contains(streamID) {
             pendingAssistantDeltaStreamOrder.append(streamID)
         }
-        pendingAssistantDeltaByStreamID[streamID] = mergeAssistantDelta(
+        pendingAssistantDeltaByStreamID[streamID] = mergeStreamingDelta(
+            threadId: threadId,
             existingText: pendingAssistantDeltaByStreamID[streamID] ?? "",
             incomingDelta: delta
         )
@@ -4177,7 +4180,8 @@ extension CodexService {
            !pendingAssistantDeltaStreamOrder.contains(destinationStreamID) {
             pendingAssistantDeltaStreamOrder.append(destinationStreamID)
         }
-        pendingAssistantDeltaByStreamID[destinationStreamID] = mergeAssistantDelta(
+        pendingAssistantDeltaByStreamID[destinationStreamID] = mergeStreamingDelta(
+            threadId: threadId,
             existingText: pendingAssistantDeltaByStreamID[destinationStreamID] ?? "",
             incomingDelta: fallbackDelta
         )
@@ -5104,6 +5108,15 @@ extension CodexService {
             options: .regularExpression
         )
         return withoutPrefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    // Claude Code and Antigravity threads stream plain increments that can split a word anywhere, so the
+    // overlap clean-up below would eat repeated letters ("doorway" -> "dorway"). Codex keeps it.
+    func mergeStreamingDelta(threadId: String, existingText: String, incomingDelta: String) -> String {
+        if threadId.hasPrefix("claude-") || threadId.hasPrefix("agy-") {
+            return existingText + incomingDelta
+        }
+        return mergeAssistantDelta(existingText: existingText, incomingDelta: incomingDelta)
     }
 
     // Supports both incremental deltas ("+ token") and cumulative snapshots

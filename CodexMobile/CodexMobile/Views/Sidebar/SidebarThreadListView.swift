@@ -18,7 +18,6 @@ struct SidebarThreadListView: View {
     let runBadgeStateByThreadID: [String: CodexThreadRunBadgeState]
     let onSelectThread: (CodexThread) -> Void
     let onCreateThreadInProjectGroup: (SidebarThreadGroup) -> Void
-    var onCreateAntigravityThreadInProjectGroup: ((SidebarThreadGroup) -> Void)? = nil
     var onArchiveProjectGroup: ((SidebarThreadGroup) -> Void)? = nil
     var onDeleteProjectGroup: ((SidebarThreadGroup) -> Void)? = nil
     var onRenameThread: ((CodexThread, String) -> Void)? = nil
@@ -245,16 +244,6 @@ struct SidebarThreadListView: View {
             }
             .buttonStyle(.plain)
             .contextMenu {
-                if let onCreateAntigravityThreadInProjectGroup, group.projectPath != nil {
-                    Button {
-                        HapticFeedback.shared.triggerImpactFeedback(style: .light)
-                        onCreateAntigravityThreadInProjectGroup(group)
-                    } label: {
-                        Label("New Antigravity Chat", systemImage: "sparkles")
-                    }
-                    .disabled(!isConnected || isCreatingThread)
-                }
-
                 if let onArchiveProjectGroup {
                     Button {
                         HapticFeedback.shared.triggerImpactFeedback(style: .light)

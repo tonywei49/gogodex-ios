@@ -794,6 +794,11 @@ extension CodexService {
             }
 
             allThreads.append(contentsOf: page.compactMap { decodeModel(CodexThread.self, from: $0) })
+            if !archived, !hasRequestedFirstPage {
+                // Bridges without the field predate starting Claude or Antigravity chats from the phone.
+                let providers = resultObject["gogodexStartableProviders"]?.arrayValue?.compactMap(\.stringValue) ?? []
+                startableAgentProviders = Set(providers)
+            }
             nextCursor = nextThreadListCursor(from: resultObject)
             hasRequestedFirstPage = true
         } while shouldContinueThreadListPagination(

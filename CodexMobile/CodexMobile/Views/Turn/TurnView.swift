@@ -1397,8 +1397,8 @@ struct TurnView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            if currentThread.isClaudeSession {
-                // Claude Code conversations are read-only on the phone for now.
+            if currentThread.isReadOnlyClaudeSession {
+                // Older bridges can only show Claude Code conversations.
                 ReadOnlyConversationNoticeCard.claudeCode
                     .padding(.horizontal, 12)
             } else if currentThread.isAntigravityDesktopSession {

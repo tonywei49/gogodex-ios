@@ -8,6 +8,8 @@ import SwiftUI
 
 struct SidebarNewChatProjectPickerSheet: View {
     let choices: [SidebarProjectChoice]
+    // Claude or Antigravity chats need a project folder; worktrees and cloud chats are Codex-only.
+    var agentTitle: String? = nil
     let onSelectProject: (String) -> Void
     let onSelectWorktreeProject: (String) -> Void
     let onSelectWithoutProject: () -> Void
@@ -67,47 +69,51 @@ struct SidebarNewChatProjectPickerSheet: View {
                         }
                     }
 
-                    Section("Worktree") {
-                        ForEach(choices) { choice in
-                            Button {
-                                dismiss()
-                                onSelectWorktreeProject(choice.projectPath)
-                            } label: {
-                                projectRow(
-                                    icon: AnyView(
-                                        CodexWorktreeIcon(pointSize: 16, weight: .medium)
-                                            .foregroundStyle(.secondary)
-                                    ),
-                                    title: choice.label,
-                                    subtitle: "Detached worktree from the default branch."
-                                )
+                    if agentTitle == nil {
+                        Section("Worktree") {
+                            ForEach(choices) { choice in
+                                Button {
+                                    dismiss()
+                                    onSelectWorktreeProject(choice.projectPath)
+                                } label: {
+                                    projectRow(
+                                        icon: AnyView(
+                                            CodexWorktreeIcon(pointSize: 16, weight: .medium)
+                                                .foregroundStyle(.secondary)
+                                        ),
+                                        title: choice.label,
+                                        subtitle: "Detached worktree from the default branch."
+                                    )
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 }
 
-                Section {
-                    Button {
-                        dismiss()
-                        onSelectWithoutProject()
-                    } label: {
-                        projectRow(
-                            icon: AnyView(
-                                Image(systemName: "cloud")
-                                    .font(AppFont.body(weight: .medium))
-                                    .foregroundStyle(.secondary)
-                            ),
-                            title: "Cloud",
-                            subtitle: "Start a chat without a working directory."
-                        )
+                if agentTitle == nil {
+                    Section {
+                        Button {
+                            dismiss()
+                            onSelectWithoutProject()
+                        } label: {
+                            projectRow(
+                                icon: AnyView(
+                                    Image(systemName: "cloud")
+                                        .font(AppFont.body(weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                ),
+                                title: "Cloud",
+                                subtitle: "Start a chat without a working directory."
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .navigationTitle("Start new chat")
+            .navigationTitle(agentTitle.map { "New \($0) chat" } ?? "Start new chat")
             .navigationBarTitleDisplayMode(.inline)
             .tint(.primary)
             .toolbar {

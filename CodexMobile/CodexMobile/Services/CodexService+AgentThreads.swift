@@ -1,29 +1,36 @@
-// FILE: CodexService+Antigravity.swift
-// Purpose: Starts Antigravity CLI conversations through the bridge, which runs them with `agy acp`.
+// FILE: CodexService+AgentThreads.swift
+// Purpose: Starts Claude Code and Antigravity CLI conversations through the bridge, which runs them
+//          with the agent's own CLI on the Mac.
 // Layer: Service Extension
-// Exports: CodexService.startAntigravityThread
+// Exports: CodexService.startAgentThread
 // Depends on: CodexService, CodexThreadStartProjectBinding
 
 import Foundation
 
 extension CodexService {
-    // Asks the bridge for a new Antigravity conversation in a project folder on the Mac.
-    func startAntigravityThread(projectPath: String) async throws -> CodexThread {
+    // Asks the bridge for a new conversation with another agent ("claude" or "antigravity") in a
+    // project folder on the Mac.
+    func startAgentThread(provider: String, projectPath: String) async throws -> CodexThread {
         guard isConnected else {
             throw CodexServiceError.invalidInput("Connect to runtime first.")
         }
         guard isInitialized else {
             throw CodexServiceError.invalidInput("Runtime is still initializing. Wait a moment and retry.")
         }
+        guard startableAgentProviders.contains(provider) else {
+            throw CodexServiceError.invalidInput(
+                "Update Gogodex on your Mac to start this kind of chat from the phone."
+            )
+        }
         guard let normalizedProjectPath = CodexThreadStartProjectBinding.normalizedProjectPath(projectPath) else {
-            throw CodexServiceError.invalidInput("Choose a project folder for the Antigravity chat.")
+            throw CodexServiceError.invalidInput("Choose a project folder for this chat.")
         }
 
         let response = try await sendRequest(
             method: "thread/start",
             params: .object([
                 "cwd": .string(normalizedProjectPath),
-                "gogodexProvider": .string("antigravity"),
+                "gogodexProvider": .string(provider),
             ])
         )
         guard let threadValue = response.result?.objectValue?["thread"],

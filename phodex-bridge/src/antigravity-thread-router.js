@@ -682,6 +682,7 @@ function createAntigravityThreadRouter({
   }
 
   return {
+    canStartThreads: () => enabled && Boolean(agyPath),
     handlePhoneMessage,
     mergeIntoThreadList,
     stop,
