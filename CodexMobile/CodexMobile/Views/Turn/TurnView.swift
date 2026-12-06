@@ -1399,7 +1399,11 @@ struct TurnView: View {
 
             if currentThread.isClaudeSession {
                 // Claude Code conversations are read-only on the phone for now.
-                ClaudeReadOnlyNoticeCard()
+                ReadOnlyConversationNoticeCard.claudeCode
+                    .padding(.horizontal, 12)
+            } else if currentThread.isAntigravityDesktopSession {
+                // Google's ACP server refuses to open Antigravity desktop conversations.
+                ReadOnlyConversationNoticeCard.antigravityDesktop
                     .padding(.horizontal, 12)
             } else {
                 TurnComposerHostView(

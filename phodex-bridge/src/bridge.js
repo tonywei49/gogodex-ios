@@ -24,6 +24,7 @@ const {
 const { ACTIVE_WRITER_PATTERN, createThreadOwnershipTracker } = require("./thread-ownership");
 const { createClaudeSessionStore } = require("./claude-session-store");
 const { createClaudeThreadRouter, readClaudeSessionsEnabledFromEnv } = require("./claude-thread-router");
+const { createAntigravityThreadRouter, readAntigravityEnabledFromEnv } = require("./antigravity-thread-router");
 
 // Codex allows one writer per thread. Hand phone-held threads back once the phone moves on so
 // Codex Desktop (or another Codex app on the Mac) can continue them; Codex closes a thread about
@@ -248,6 +249,13 @@ function startBridge({
     store: createClaudeSessionStore({ logPrefix: "[remodex]" }),
     sendResponse: (rawMessage) => sendApplicationResponse(rawMessage),
     enabled: readClaudeSessionsEnabledFromEnv(process.env),
+    logPrefix: "[remodex]",
+  });
+  // Antigravity conversations: CLI ones are continued through `agy acp`, desktop ones are listed only.
+  const antigravityThreadRouter = createAntigravityThreadRouter({
+    sendToPhone: (rawMessage) => sendApplicationResponse(rawMessage),
+    enabled: readAntigravityEnabledFromEnv(process.env),
+    clientVersion: bridgePackageVersion,
     logPrefix: "[remodex]",
   });
   const threadReleaseTimer = setInterval(releaseIdlePhoneThreads, THREAD_RELEASE_SWEEP_INTERVAL_MS);
@@ -545,6 +553,7 @@ function startBridge({
     forwardedRequestMethodsById.clear();
     phoneRequestTracer.stop();
     clearInterval(threadReleaseTimer);
+    antigravityThreadRouter.stop();
     if (socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) {
       socket.close();
     }
@@ -572,6 +581,9 @@ function startBridge({
       return;
     }
     if (claudeThreadRouter.handlePhoneMessage(rawMessage)) {
+      return;
+    }
+    if (antigravityThreadRouter.handlePhoneMessage(rawMessage)) {
       return;
     }
     if (handleBridgeManagedAccountRequest(rawMessage, sendApplicationResponse)) {
@@ -709,10 +721,12 @@ function startBridge({
       return false;
     }
 
+    const wantsAntigravity = antigravityThreadRouter.wantsThreads(request.params);
     const { params, wantsClaude } = claudeThreadRouter.takeProviderParams(request.params);
     threadListRelay.handle(params)
-      .then((result) => {
-        const merged = wantsClaude ? claudeThreadRouter.mergeIntoThreadList(result) : result;
+      .then(async (result) => {
+        const withClaude = wantsClaude ? claudeThreadRouter.mergeIntoThreadList(result) : result;
+        const merged = wantsAntigravity ? await antigravityThreadRouter.mergeIntoThreadList(withClaude) : withClaude;
         sendApplicationResponse(JSON.stringify({ id: request.id, result: merged }));
       })
       .catch((error) => {

@@ -307,6 +307,27 @@ extension CodexThread {
         return metadata?["claudeSessionId"]?.stringValue
     }
 
+    // Antigravity conversations the bridge lists: CLI ones run through `agy acp`, desktop ones are
+    // titles only because Google does not let other apps open them.
+    var isAntigravitySession: Bool {
+        metadata?["provider"]?.stringValue == "antigravity"
+    }
+
+    var isAntigravityDesktopSession: Bool {
+        isAntigravitySession && metadata?["antigravityDesktop"]?.boolValue == true
+    }
+
+    // The id Antigravity uses for CLI conversations (what `agy` shows).
+    var antigravitySessionId: String? {
+        guard isAntigravitySession else { return nil }
+        return metadata?["antigravitySessionId"]?.stringValue
+    }
+
+    // Conversations from another agent that the bridge serves itself: no rename or archive.
+    var isExternalAgentSession: Bool {
+        isClaudeSession || isAntigravitySession
+    }
+
     // Fork badges use ancestry rather than cwd heuristics so local/worktree routing stays independent.
     var isForkedThread: Bool {
         forkedFromThreadId != nil

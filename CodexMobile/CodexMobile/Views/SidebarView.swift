@@ -83,6 +83,10 @@ struct SidebarView: View {
                 onCreateThreadInProjectGroup: { group in
                     handleNewChatTap(preferredProjectPath: group.projectPath)
                 },
+                onCreateAntigravityThreadInProjectGroup: { group in
+                    guard let projectPath = group.projectPath else { return }
+                    handleNewAntigravityChatTap(projectPath: projectPath)
+                },
                 onArchiveProjectGroup: { group in
                     projectGroupPendingArchive = group
                 },
@@ -305,6 +309,29 @@ struct SidebarView: View {
                 guard let message = codex.userFacingTurnErrorMessageForFooter(from: error) else { return }
                 codex.lastErrorMessage = message
                 createThreadErrorMessage = message.isEmpty ? "Unable to create a chat right now." : message
+            }
+        }
+    }
+
+    // Starts an Antigravity CLI conversation in the project; the bridge runs it through `agy acp`.
+    private func handleNewAntigravityChatTap(projectPath: String) {
+        createThreadErrorMessage = nil
+        isCreatingThread = true
+        onNewChatCreationStateChange(true)
+        prepareSidebarForChatNavigation()
+        Task { @MainActor in
+            defer {
+                isCreatingThread = false
+                onNewChatCreationStateChange(false)
+            }
+
+            do {
+                let thread = try await codex.startAntigravityThread(projectPath: projectPath)
+                onOpenThread(thread)
+            } catch {
+                guard let message = codex.userFacingTurnErrorMessageForFooter(from: error) else { return }
+                codex.lastErrorMessage = message
+                createThreadErrorMessage = message.isEmpty ? "Unable to start an Antigravity chat right now." : message
             }
         }
     }

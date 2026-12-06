@@ -118,8 +118,8 @@ struct SidebarThreadRowView: View {
 
     private var parentTrailingMeta: some View {
         HStack(spacing: 6) {
-            if thread.isClaudeSession {
-                Text("Claude")
+            if let agentLabel = thread.isClaudeSession ? "Claude" : (thread.isAntigravitySession ? "Antigravity" : nil) {
+                Text(agentLabel)
                     .font(AppFont.caption2())
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 5)
@@ -258,13 +258,13 @@ struct SidebarThreadRowView: View {
     private var contextMenuContent: some View {
         Button {
             HapticFeedback.shared.triggerImpactFeedback(style: .light)
-            UIPasteboard.general.string = thread.claudeSessionId ?? thread.sessionId
+            UIPasteboard.general.string = thread.claudeSessionId ?? thread.antigravitySessionId ?? thread.sessionId
         } label: {
             Label("Copy sessionId", systemImage: "doc.on.doc")
         }
 
-        // Claude Code conversations are read-only from the phone.
-        if onRename != nil, !thread.isClaudeSession {
+        // Claude Code and Antigravity conversations can't be renamed or archived from the phone.
+        if onRename != nil, !thread.isExternalAgentSession {
             Button {
                 HapticFeedback.shared.triggerImpactFeedback(style: .light)
                 renamePrompt.present(currentTitle: thread.displayTitle)
@@ -273,7 +273,7 @@ struct SidebarThreadRowView: View {
             }
         }
 
-        if let onArchiveToggle, !thread.isClaudeSession {
+        if let onArchiveToggle, !thread.isExternalAgentSession {
             Button {
                 HapticFeedback.shared.triggerImpactFeedback(style: .light)
                 onArchiveToggle()
