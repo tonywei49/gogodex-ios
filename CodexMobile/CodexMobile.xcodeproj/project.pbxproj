@@ -750,7 +750,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.5;
+				MARKETING_VERSION = 1.5.1;
 				PRIVATE_TESTFLIGHT_BUILD = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yuhungwei.CodexMobileDev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -799,7 +799,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.5;
+				MARKETING_VERSION = 1.5.1;
 				PRIVATE_TESTFLIGHT_BUILD = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.gotradetalk.gogodex;
 				PRODUCT_NAME = "$(TARGET_NAME)";
