@@ -77,6 +77,23 @@ final class SidebarThreadGroupingTests: XCTestCase {
         XCTAssertEqual(groups[1].threads.map(\.id), ["archived-thread"])
     }
 
+    func testMakeGroupsPutsAntigravityAppConversationsInOneReadOnlySectionAfterProjects() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        var cliThread = makeThread(id: "agy-cli", updatedAt: now, cwd: "/Users/me/work/app")
+        cliThread.metadata = ["provider": .string("antigravity")]
+        var newerAppThread = makeThread(id: "agyd-new", updatedAt: now.addingTimeInterval(600), cwd: "/Users/me/work/app")
+        newerAppThread.metadata = ["provider": .string("antigravity"), "antigravityDesktop": .bool(true)]
+        var olderAppThread = makeThread(id: "agyd-old", updatedAt: now.addingTimeInterval(-600), cwd: nil)
+        olderAppThread.metadata = ["provider": .string("antigravity"), "antigravityDesktop": .bool(true)]
+
+        let groups = SidebarThreadGrouping.makeGroups(from: [olderAppThread, cliThread, newerAppThread], now: now)
+
+        XCTAssertEqual(groups.map(\.kind), [.project, .readOnlyApp])
+        XCTAssertEqual(groups[0].threads.map(\.id), ["agy-cli"])
+        XCTAssertEqual(groups[1].label, "Antigravity App")
+        XCTAssertEqual(groups[1].threads.map(\.id), ["agyd-new", "agyd-old"])
+    }
+
     func testMakeGroupsLiftsPinnedThreadsIntoDedicatedLeadingSection() {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let threads = [

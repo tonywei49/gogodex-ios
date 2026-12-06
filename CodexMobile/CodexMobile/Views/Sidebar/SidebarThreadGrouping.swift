@@ -1,5 +1,6 @@
 // FILE: SidebarThreadGrouping.swift
-// Purpose: Produces sidebar thread groups by project path (`cwd`) and keeps archived chats separate.
+// Purpose: Produces sidebar thread groups by project path (`cwd`) and keeps archived chats and
+//          read-only desktop-app conversations (Antigravity App) separate.
 // Layer: View Helper
 // Exports: SidebarThreadGroupKind, SidebarThreadGroup, SidebarThreadGrouping
 
@@ -8,6 +9,8 @@ import Foundation
 enum SidebarThreadGroupKind: Equatable {
     case pinned
     case project
+    // Conversations of a desktop app the phone can only list by title (Antigravity App).
+    case readOnlyApp
     case archived
 }
 
@@ -33,6 +36,8 @@ struct SidebarThreadGroup: Identifiable {
             return "pin"
         case .project:
             return CodexThread.projectIconSystemName(for: projectPath)
+        case .readOnlyApp:
+            return "macwindow"
         case .archived:
             return "archivebox"
         }
@@ -74,7 +79,27 @@ enum SidebarThreadGrouping {
             )
         }
 
-        groups.append(contentsOf: makeProjectGroups(from: threads, excludingPinnedThreadIDs: pinnedThreadIDSet))
+        let appThreads = sortThreadsByRecentActivity(
+            threads.filter { $0.syncState != .archivedLocal && $0.isAntigravityDesktopSession && !pinnedThreadIDSet.contains($0.id) }
+        )
+        let appThreadIDs = Set(appThreads.map(\.id))
+        groups.append(contentsOf: makeProjectGroups(
+            from: threads,
+            excludingPinnedThreadIDs: pinnedThreadIDSet.union(appThreadIDs)
+        ))
+
+        if let firstAppThread = appThreads.first {
+            groups.append(
+                SidebarThreadGroup(
+                    id: "read-only-app:antigravity",
+                    label: "Antigravity App",
+                    kind: .readOnlyApp,
+                    sortDate: firstAppThread.updatedAt ?? firstAppThread.createdAt ?? .distantPast,
+                    projectPath: nil,
+                    threads: appThreads
+                )
+            )
+        }
 
         let sortedArchived = sortThreadsByRecentActivity(archivedThreads)
         if let firstArchived = sortedArchived.first {

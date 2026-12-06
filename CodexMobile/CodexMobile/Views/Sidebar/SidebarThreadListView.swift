@@ -1,5 +1,6 @@
 // FILE: SidebarThreadListView.swift
-// Purpose: Renders sidebar thread groups and empty states.
+// Purpose: Renders sidebar thread groups and empty states. When a read-only app section is present,
+//          the project groups above it get a heading naming what they are (e.g. "Antigravity CLI").
 // Layer: View Component
 // Exports: SidebarThreadListView
 
@@ -11,6 +12,8 @@ struct SidebarThreadListView: View {
     let isCreatingThread: Bool
     let threads: [CodexThread]
     let groups: [SidebarThreadGroup]
+    // Heading over the project groups, shown only when a read-only app section sits below them.
+    var projectSectionTitle: String? = nil
     let selectedThread: CodexThread?
     let bottomContentInset: CGFloat
     let timingLabelProvider: (CodexThread) -> String?
@@ -30,6 +33,7 @@ struct SidebarThreadListView: View {
     @State private var knownProjectGroupIDs: Set<String> = []
     @State private var hasInitializedProjectGroupExpansion = false
     @State private var isArchivedExpanded = false
+    @State private var isReadOnlyAppExpanded = false
     @State private var isPinnedExpanded = true
     @State private var expandedSubagentParentIDs: Set<String> = []
     // Tracks project sections whose preview cap was manually lifted with Show more.
@@ -53,6 +57,9 @@ struct SidebarThreadListView: View {
                         .padding(.top, 20)
                 } else {
                     ForEach(groups) { group in
+                        if group.id == firstProjectGroupIDUnderHeading, let projectSectionTitle {
+                            sectionHeading(projectSectionTitle)
+                        }
                         groupSection(group)
                     }
                 }
@@ -94,8 +101,84 @@ struct SidebarThreadListView: View {
         case .project:
             projectGroupSection(group)
 
+        case .readOnlyApp:
+            readOnlyAppGroupSection(group)
         case .archived:
             archivedGroupSection(group)
+        }
+    }
+
+    // The first project group, when the list also has a read-only app section to tell it apart from.
+    private var firstProjectGroupIDUnderHeading: String? {
+        guard groups.contains(where: { $0.kind == .readOnlyApp }) else { return nil }
+        return groups.first(where: { $0.kind == .project })?.id
+    }
+
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .font(AppFont.caption(weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    // Folded by default when it sits under live projects; open when it is all there is, while
+    // searching, or when it holds the open conversation.
+    private func isReadOnlyAppSectionExpanded(_ group: SidebarThreadGroup) -> Bool {
+        isReadOnlyAppExpanded
+            || isFiltering
+            || !groups.contains(where: { $0.kind == .project })
+            || (selectedThread.map(group.contains) ?? false)
+    }
+
+    private func readOnlyAppGroupSection(_ group: SidebarThreadGroup) -> some View {
+        let isExpanded = isReadOnlyAppSectionExpanded(group)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                HapticFeedback.shared.triggerImpactFeedback(style: .light)
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isReadOnlyAppExpanded = !isExpanded
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: group.iconSystemName)
+                        .font(AppFont.body(weight: .medium))
+                        .foregroundStyle(.primary)
+                    Text(group.label)
+                        .font(AppFont.body(weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text("Read-only · \(group.threads.count)")
+                        .font(AppFont.caption())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(AppFont.caption(weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .animation(.easeInOut(duration: 0.2), value: isExpanded)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+            .accessibilityLabel("\(group.label), read-only, \(group.threads.count) conversations")
+
+            if isExpanded {
+                VStack(spacing: 4) {
+                    ForEach(group.threads) { thread in
+                        threadRow(thread)
+                    }
+                }
+                .padding(.bottom, 14)
+                .transition(.opacity)
+            }
         }
     }
 
@@ -440,6 +523,8 @@ struct SidebarThreadListView: View {
                         into: &visibleThreadIDs
                     )
                 }
+            case .readOnlyApp:
+                continue
             case .archived:
                 guard isArchivedExpanded else { continue }
                 for thread in group.threads where thread.isSubagent {

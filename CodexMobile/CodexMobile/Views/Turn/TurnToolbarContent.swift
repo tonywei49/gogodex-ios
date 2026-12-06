@@ -37,6 +37,8 @@ struct TurnToolbarContent: ToolbarContent {
     let onGitAction: (TurnGitActionKind) -> Void
 
     @Binding var isShowingPathSheet: Bool
+    // The "!" explaining how phone messages reach Claude Code or Antigravity on the Mac.
+    var syncNotice: AgentSyncNotice? = nil
 
     var body: some ToolbarContent {
         let hasTrailingCluster = repoDiffTotals != nil || showsGitActions
@@ -71,6 +73,12 @@ struct TurnToolbarContent: ToolbarContent {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+
+        if let syncNotice {
+            ToolbarItem(placement: .topBarTrailing) {
+                AgentSyncNoticeButton(notice: syncNotice)
+            }
         }
 
         if showsThreadActions {

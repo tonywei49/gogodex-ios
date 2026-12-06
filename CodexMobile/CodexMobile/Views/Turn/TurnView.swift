@@ -210,7 +210,8 @@ struct TurnView: View {
                         gitWorkingDirectory: gitWorkingDirectory
                     )
                 },
-                isShowingPathSheet: $isShowingThreadPathSheet
+                isShowingPathSheet: $isShowingThreadPathSheet,
+                syncNotice: AgentSyncNotice(thread: resolvedThread)
             )
         }
         .overlay {

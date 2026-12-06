@@ -81,6 +81,7 @@ struct SidebarView: View {
                 isCreatingThread: isCreatingThread,
                 threads: harnessThreads,
                 groups: groupedThreads,
+                projectSectionTitle: selectedHarness == .antigravity ? "Antigravity CLI" : nil,
                 selectedThread: selectedThread,
                 bottomContentInset: 0,
                 timingLabelProvider: { SidebarRelativeTimeFormatter.compactLabel(for: $0) },
