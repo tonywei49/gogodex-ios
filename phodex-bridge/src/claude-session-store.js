@@ -141,6 +141,20 @@ function describeToolUse(name, input = {}) {
   return truncate(summary, MAX_TOOL_SUMMARY_LENGTH);
 }
 
+function queuedCommandText(prompt) {
+  if (typeof prompt === "string") {
+    return prompt.trim();
+  }
+  if (!Array.isArray(prompt)) {
+    return "";
+  }
+  return prompt
+    .map((block) => (block?.type === "text" && typeof block.text === "string" ? block.text : block?.type === "image" ? "[image]" : ""))
+    .filter(Boolean)
+    .join("\n")
+    .trim();
+}
+
 // Turns Claude transcript records into Codex-shaped turns (oldest first), one record at a time so
 // huge transcripts never sit in memory as raw records.
 function createTurnBuilder() {
@@ -164,6 +178,20 @@ function createTurnBuilder() {
 
   function add(record) {
     if (!record || record.isSidechain) {
+      return;
+    }
+    // A message the phone or Mac sent while Claude was answering, taken into the same turn.
+    if (record.type === "attachment" && record.attachment?.type === "queued_command") {
+      const text = queuedCommandText(record.attachment.prompt);
+      if (currentTurn && text) {
+        lastItem = {
+          type: "userMessage",
+          id: record.attachment.source_uuid || record.uuid || `${currentTurn.id}-steer-${currentTurn.items.length}`,
+          content: [{ type: "text", text }],
+          createdAt: toUnixSeconds(record.timestamp),
+        };
+        currentTurn.items.push(lastItem);
+      }
       return;
     }
     if (record.type === "user") {
@@ -465,7 +493,8 @@ function createClaudeSessionStore({
     const lines = readline.createInterface({ input, crlfDelay: Infinity });
     for await (const line of lines) {
       // Skip bulky bookkeeping records without parsing them.
-      if (!line.startsWith('{"') || (!line.includes('"type":"user"') && !line.includes('"type":"assistant"'))) {
+      if (!line.startsWith('{"') || (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')
+        && !line.includes('"queued_command"'))) {
         continue;
       }
       builder.add(safeParse(line));

@@ -1779,13 +1779,23 @@ extension CodexService {
                 )
             ),
         ]
-        // Keep the legacy top-level fields populated so plan-mode turns still honor
-        // the user's selected model on runtimes that do not read collaboration settings.
-        if let modelIdentifier = runtimeModelIdentifierForTurn() {
-            params["model"] = .string(modelIdentifier)
-        }
-        if let effort = selectedReasoningEffortForSelectedModel(threadId: threadId) {
-            params["effort"] = .string(effort)
+        if let provider = thread(for: threadId)?.agentModelProvider {
+            // Claude Code and Antigravity chats run on their own agent's models.
+            if let model = selectedAgentModelOption(for: provider) {
+                params["model"] = .string(model.model)
+            }
+            if let effort = effectiveAgentReasoningEffort(for: provider) {
+                params["effort"] = .string(effort)
+            }
+        } else {
+            // Keep the legacy top-level fields populated so plan-mode turns still honor
+            // the user's selected model on runtimes that do not read collaboration settings.
+            if let modelIdentifier = runtimeModelIdentifierForTurn() {
+                params["model"] = .string(modelIdentifier)
+            }
+            if let effort = selectedReasoningEffortForSelectedModel(threadId: threadId) {
+                params["effort"] = .string(effort)
+            }
         }
         if includeServiceTier,
            let serviceTier = runtimeServiceTierForTurn(threadId: threadId) {

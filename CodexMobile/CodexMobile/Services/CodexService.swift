@@ -388,6 +388,10 @@ final class CodexService {
     var messageRevisionByThread: [String: Int] = [:]
     var syncRealtimeEnabled = true
     var availableModels: [CodexModelOption] = []
+    // Claude Code and Antigravity chats pick from their own agent's models (keyed by provider).
+    var agentModelsByProvider: [String: [CodexModelOption]] = [:]
+    var agentModelSelections: [String: AgentModelSelection] = [:]
+    var loadingAgentModelProviders: Set<String> = []
     var selectedModelId: String?
     var selectedGitWriterModelId: String?
     var selectedReasoningEffort: String?
@@ -727,6 +731,8 @@ final class CodexService {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let hasSavedModelId = savedModelId?.isEmpty == false
         self.selectedModelId = hasSavedModelId ? savedModelId : "gpt-5.5"
+
+        self.agentModelSelections = Self.loadAgentModelSelections(from: defaults)
 
         let savedGitWriterModelId = defaults.string(forKey: Self.selectedGitWriterModelIdDefaultsKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines)

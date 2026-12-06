@@ -7,6 +7,9 @@
 // Exports: createAntigravityThreadRouter, readAntigravityEnabledFromEnv, ANTIGRAVITY_PROVIDER
 // Depends on: ./antigravity-acp-client, ./antigravity-turns, ./antigravity-desktop-store
 
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const { createAntigravityAcpClient, resolveAgyPath } = require("./antigravity-acp-client");
 const { createAntigravityTurnLog, publicItem } = require("./antigravity-turns");
 const { createAntigravityDesktopStore, isAntigravityDesktopThreadId } = require("./antigravity-desktop-store");
@@ -23,6 +26,10 @@ const LIST_CACHE_MS = 5 * 1000;
 const FIRST_LIST_WAIT_MS = 8 * 1000;
 const LIST_WAIT_MS = 2500;
 const MAX_LIST_PAGES = 10;
+// ACP config options that hold the model and the thinking level.
+const MODEL_CONFIG_ID = "model";
+const EFFORT_CONFIG_ID = "thought_level";
+// How long the model list read from Antigravity is reused.
 
 const DESKTOP_READ_ONLY_MESSAGE =
   "Google doesn't let other apps open Antigravity desktop conversations yet. Continue this chat in Antigravity on your Mac. "
@@ -118,6 +125,42 @@ function toolCommandText(toolCall) {
   return typeof command === "string" && command.trim() ? command.trim() : String(toolCall?.title || "Run a command");
 }
 
+function findConfigOption(configOptions, id) {
+  return Array.isArray(configOptions) ? configOptions.find((option) => option?.id === id) || null : null;
+}
+
+// Each session's current model and thinking level, from ACP's config options.
+function readConfigValues(configOptions) {
+  return {
+    model: findConfigOption(configOptions, MODEL_CONFIG_ID)?.currentValue ?? null,
+    effort: findConfigOption(configOptions, EFFORT_CONFIG_ID)?.currentValue ?? null,
+  };
+}
+
+// ACP's model and thinking-level options in the shape of Codex's model/list.
+function toModelList(configOptions) {
+  const modelOption = findConfigOption(configOptions, MODEL_CONFIG_ID);
+  const effortOption = findConfigOption(configOptions, EFFORT_CONFIG_ID);
+  const efforts = Array.isArray(effortOption?.options)
+    ? effortOption.options.map((option) => ({ reasoningEffort: String(option.value), description: option.name || "" }))
+    : [];
+  const models = Array.isArray(modelOption?.options) ? modelOption.options : [];
+  return {
+    provider: ANTIGRAVITY_PROVIDER,
+    data: models.map((option) => ({
+      id: String(option.value),
+      model: String(option.value),
+      displayName: option.name || String(option.value),
+      description: option.description || "",
+      isDefault: option.value === modelOption.currentValue,
+      supportsFastMode: false,
+      supportedReasoningEfforts: efforts,
+      defaultReasoningEffort: effortOption?.currentValue ?? null,
+    })),
+    nextCursor: null,
+  };
+}
+
 function createAntigravityThreadRouter({
   sendToPhone,
   enabled = true,
@@ -135,6 +178,7 @@ function createAntigravityThreadRouter({
   let lastLoggedListCounts = "";
   let listInFlight = null;
   let hasListed = false;
+  let modelListCache = null;
 
   const client = createClient({
     commandPath: agyPath,
@@ -179,6 +223,7 @@ function createAntigravityThreadRouter({
         loadPromise: null,
         syncedAt: 0,
         running: null,
+        config: { model: null, effort: null },
       };
       sessions.set(sessionId, state);
     }
@@ -263,7 +308,10 @@ function createAntigravityThreadRouter({
     }
     state.replayLog = createAntigravityTurnLog({ threadId: state.threadId, cwd: state.cwd });
     state.loadPromise = client.request("session/load", { sessionId: state.sessionId, cwd: state.cwd, mcpServers: [] })
-      .then(() => {
+      .then((result) => {
+        if (Array.isArray(result?.configOptions)) {
+          state.config = readConfigValues(result.configOptions);
+        }
         state.replayLog.finishTurn("completed");
         state.log = state.replayLog;
         state.loaded = true;
@@ -322,6 +370,10 @@ function createAntigravityThreadRouter({
     }
     const state = sessions.get(params?.sessionId);
     if (!state || !params.update) {
+      return;
+    }
+    if (params.update.sessionUpdate === "config_option_update") {
+      state.config = readConfigValues(params.update.configOptions);
       return;
     }
     if (state.replayLog) {
@@ -433,6 +485,7 @@ function createAntigravityThreadRouter({
       error.code = "antigravity_busy";
       throw error;
     }
+    await applyRuntimeChoice(state, params);
 
     const turn = state.log.beginTurn({ userText: promptText(prompt) });
     state.running = { turnId: turn.id };
@@ -457,6 +510,74 @@ function createAntigravityThreadRouter({
     return { turn: { id: turn.id, status: "inProgress", items: [] } };
   }
 
+  // Switches the conversation to the model and thinking level picked on the phone. A model that
+  // is not Antigravity's own (an older app sends its Codex model) leaves both alone.
+  async function applyRuntimeChoice(state, params) {
+    const model = typeof params?.model === "string" ? params.model.trim() : "";
+    const effort = typeof params?.effort === "string" ? params.effort.trim() : "";
+    if (!model) {
+      return;
+    }
+    let known;
+    try {
+      known = await loadModelOptions();
+    } catch (error) {
+      logger.warn(`${logPrefix}[antigravity] could not read models: ${error?.message || error}`);
+      return;
+    }
+    const isOffered = (configId, value) => Boolean(findConfigOption(known, configId)?.options?.some((entry) => entry.value === value));
+    if (!isOffered(MODEL_CONFIG_ID, model)) {
+      return;
+    }
+    const wanted = [[MODEL_CONFIG_ID, "model", model]];
+    if (effort && isOffered(EFFORT_CONFIG_ID, effort)) {
+      wanted.push([EFFORT_CONFIG_ID, "effort", effort]);
+    }
+    for (const [configId, key, value] of wanted) {
+      if (state.config[key] === value) {
+        continue;
+      }
+      try {
+        const result = await client.request("session/set_config_option", { sessionId: state.sessionId, configId, value });
+        state.config = Array.isArray(result?.configOptions) ? readConfigValues(result.configOptions) : { ...state.config, [key]: value };
+        logger.log(`${logPrefix}[antigravity] ${configId} set to ${value}`);
+      } catch (error) {
+        logger.warn(`${logPrefix}[antigravity] could not set ${configId}: ${error?.message || error}`);
+      }
+    }
+  }
+
+  // Antigravity's models and thinking levels, read once per bridge run from a throwaway session.
+  // agy keeps an empty conversation file for it (not shown in its lists), so it is not re-read.
+  function loadModelOptions() {
+    if (!modelListCache) {
+      modelListCache = readModelOptions().then((configOptions) => {
+        if (!configOptions.length) {
+          modelListCache = null;
+        }
+        return configOptions;
+      }, (error) => {
+        modelListCache = null;
+        throw error;
+      });
+    }
+    return modelListCache;
+  }
+
+  async function readModelOptions() {
+    const cwd = path.join(os.tmpdir(), "gogodex-antigravity-models");
+    fs.mkdirSync(cwd, { recursive: true });
+    const result = await client.request("session/new", { cwd, mcpServers: [] });
+    if (result?.sessionId) {
+      client.request("session/close", { sessionId: result.sessionId }).catch(() => {});
+    }
+    return Array.isArray(result?.configOptions) ? result.configOptions : [];
+  }
+
+  async function listModels() {
+    return toModelList(await loadModelOptions());
+  }
+
   async function interruptTurn(state) {
     if (!state.running) {
       return {};
@@ -477,6 +598,9 @@ function createAntigravityThreadRouter({
     const state = upsertSession({ sessionId: result?.sessionId, cwd, updatedAt: Date.now() });
     if (!state) {
       throw new Error("Antigravity did not create a conversation.");
+    }
+    if (Array.isArray(result?.configOptions)) {
+      state.config = readConfigValues(result.configOptions);
     }
     state.log = createAntigravityTurnLog({ threadId: state.threadId, cwd });
     state.loaded = true;
@@ -612,6 +736,12 @@ function createAntigravityThreadRouter({
     if (!method) {
       return false;
     }
+    if (method === "model/list" && parsed.params?.[NEW_THREAD_PROVIDER_PARAM] === ANTIGRAVITY_PROVIDER) {
+      if (parsed.id != null) {
+        answerAndRespond(parsed.id, method, () => listModels());
+      }
+      return true;
+    }
     if (method === "thread/start" && parsed.params?.[NEW_THREAD_PROVIDER_PARAM] === ANTIGRAVITY_PROVIDER) {
       if (parsed.id != null) {
         answerAndRespond(parsed.id, method, () => startThread(parsed.params));
@@ -696,5 +826,6 @@ module.exports = {
   isAntigravityThreadId,
   readAntigravityEnabledFromEnv,
   selectPermissionOutcome,
+  toModelList,
   toPromptBlocks,
 };

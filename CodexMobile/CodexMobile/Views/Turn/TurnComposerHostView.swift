@@ -95,15 +95,20 @@ struct TurnComposerHostView: View {
             voiceAudioLevels: voiceAudioLevels,
             voiceRecordingDuration: voiceRecordingDuration
         )
+        let agentProvider = thread.agentModelProvider
         let runtimeState = TurnComposerRuntimeState.resolve(
             codex: codex,
-            reasoningDisplayOptions: reasoningDisplayOptions
+            reasoningDisplayOptions: reasoningDisplayOptions,
+            agentProvider: agentProvider
         )
-        let runtimeActions = TurnComposerRuntimeActions.resolve(codex: codex)
+        let runtimeActions = TurnComposerRuntimeActions.resolve(codex: codex, agentProvider: agentProvider)
+        let isLoadingModels = agentProvider.map { codex.isLoadingAgentModels(for: $0) } ?? codex.isLoadingModels
         // Keep the runtime pill in a loading state until both chat metadata and models finish hydrating.
         let isRuntimeSelectionLoading = codex.isBootstrappingConnectionSync
             || codex.isLoadingThreads
-            || codex.isLoadingModels
+            || isLoadingModels
+        let selectedModelID: String? = agentProvider.map { codex.selectedAgentModelOption(for: $0)?.id }
+            ?? (codex.selectedModelOption()?.id ?? codex.selectedModelId)
 
         TurnComposerView(
             input: $viewModel.input,
@@ -122,9 +127,9 @@ struct TurnComposerHostView: View {
             isEmptyThread: isEmptyThread,
             isWorktreeProject: isWorktreeProject,
             orderedModelOptions: orderedModelOptions,
-            selectedModelID: isRuntimeSelectionLoading ? nil : (codex.selectedModelOption()?.id ?? codex.selectedModelId),
+            selectedModelID: isRuntimeSelectionLoading ? nil : selectedModelID,
             selectedModelTitle: selectedModelTitle,
-            isLoadingModels: codex.isLoadingModels,
+            isLoadingModels: isLoadingModels,
             isRuntimeSelectionLoading: isRuntimeSelectionLoading,
             runtimeState: runtimeState,
             runtimeActions: runtimeActions,
@@ -262,5 +267,16 @@ struct TurnComposerHostView: View {
             },
             onSend: onSend
         )
+        .task(id: AgentModelLoadKey(provider: agentProvider, isConnected: codex.isConnected)) {
+            // Claude Code and Antigravity chats list their own agent's models.
+            if let agentProvider, codex.isConnected, codex.agentModels(for: agentProvider).isEmpty {
+                await codex.loadAgentModels(for: agentProvider)
+            }
+        }
     }
+}
+
+private struct AgentModelLoadKey: Hashable {
+    let provider: String?
+    let isConnected: Bool
 }

@@ -5,6 +5,10 @@
 //          transcript changed since the last phone turn (a turn typed on the Mac), so every turn
 //          still continues from the latest transcript. Idle processes end after a while.
 //          Permission prompts and stop requests go through the CLI's stdio control messages.
+//          Messages sent while a turn runs are steered into it: the CLI takes them in at its next
+//          step, or right after the answer it was writing, and the turn ends once all are answered.
+//          A turn the CLI does not take in for a while is reported (macOS may be waiting for the
+//          user to allow access on the Mac) and, much later, given up.
 // Layer: Bridge helper
 // Exports: createClaudeProcessPool, resolveClaudePath
 // Depends on: child_process, fs, os, path
@@ -23,6 +27,10 @@ const DEFAULT_MAX_IDLE = 3;
 const EXIT_GRACE_MS = 5000;
 // A stopped turn that has not ended after this long kills its process.
 const INTERRUPT_GRACE_MS = 10000;
+// A turn the CLI has not taken in after this long is reported to the phone.
+const STALL_NOTICE_MS = 20 * 1000;
+// ... and after this long it is given up and its process killed.
+const STALL_LIMIT_MS = 3 * 60 * 1000;
 
 // Finds the `claude` binary: GOGODEX_CLAUDE_PATH, the installer's locations, then PATH.
 function resolveClaudePath({ env = process.env, fileSystem = fs, homeDir = os.homedir() } = {}) {
@@ -61,6 +69,8 @@ function spawnClaudeProcess({
   cwd,
   sessionId,
   resume,
+  model,
+  effort,
   spawnProcess,
   env,
   setTimer,
@@ -84,8 +94,12 @@ function spawnClaudeProcess({
     "--input-format", "stream-json",
     "--verbose",
     "--include-partial-messages",
+    // Echoes each user message as the CLI takes it in, so steered messages can be tracked.
+    "--replay-user-messages",
     "--permission-prompt-tool", "stdio",
     resume ? "--resume" : "--session-id", sessionId,
+    ...(model ? ["--model", model] : []),
+    ...(effort ? ["--effort", effort] : []),
   ];
   const child = spawnProcess(commandPath, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
 
@@ -121,6 +135,15 @@ function spawnClaudeProcess({
     write({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response } });
   }
 
+  function clearStallTimers(current) {
+    for (const key of ["stallNoticeTimer", "stallLimitTimer"]) {
+      if (current[key]) {
+        clearTimer(current[key]);
+        current[key] = null;
+      }
+    }
+  }
+
   function endTurn(error) {
     const current = turn;
     if (!current) {
@@ -130,12 +153,27 @@ function spawnClaudeProcess({
     if (current.interruptTimer) {
       clearTimer(current.interruptTimer);
     }
+    clearStallTimers(current);
     current.onDone({
       result: current.result,
       interrupted: current.interrupted,
+      stalled: current.stalled,
       error: error || null,
       stderr: lastLine(stderrTail),
     });
+  }
+
+  // The CLI has taken the turn in once it echoes the message back or starts answering.
+  function noteTaken(message) {
+    if (turn.taken) {
+      return;
+    }
+    const isOwnReplay = message.type === "user" && message.isReplay
+      && (!turn.messageUuid || message.uuid === turn.messageUuid);
+    if (isOwnReplay || message.type === "assistant" || message.type === "stream_event" || message.type === "result") {
+      turn.taken = true;
+      clearStallTimers(turn);
+    }
   }
 
   function handleLine(line) {
@@ -152,10 +190,17 @@ function spawnClaudeProcess({
     if (message.type === "control_response" || !turn) {
       return;
     }
+    noteTaken(message);
+    if (message.type === "user" && message.isReplay && typeof message.uuid === "string") {
+      turn.pendingSteers.delete(message.uuid);
+    }
     if (message.type === "result") {
       turn.result = message;
       turn.onMessage(message);
-      endTurn(null);
+      // A message steered in too late for this answer gets its own answer next; wait for it.
+      if (turn.pendingSteers.size === 0 || turn.interrupted) {
+        endTurn(null);
+      }
       return;
     }
     turn.onMessage(message);
@@ -205,16 +250,57 @@ function spawnClaudeProcess({
     get busy() {
       return turn != null;
     },
-    startTurn({ content, messageUuid, onMessage, onPermission, onDone }) {
-      turn = { onMessage, onPermission, onDone, result: null, interrupted: false, interruptTimer: null };
+    get pid() {
+      return child.pid;
+    },
+    model: model || null,
+    effort: effort || null,
+    startTurn({ content, messageUuid, onMessage, onPermission, onStall, onDone }) {
+      const current = {
+        onMessage,
+        onPermission,
+        onDone,
+        messageUuid: messageUuid || null,
+        result: null,
+        interrupted: false,
+        interruptTimer: null,
+        pendingSteers: new Set(),
+        taken: false,
+        stalled: false,
+        stallNoticeTimer: null,
+        stallLimitTimer: null,
+      };
+      turn = current;
+      const stillWaiting = () => turn === current && !current.taken && !current.interrupted && !exited;
+      current.stallNoticeTimer = setTimer(() => {
+        if (stillWaiting()) {
+          onStall?.();
+        }
+      }, STALL_NOTICE_MS);
+      current.stallLimitTimer = setTimer(() => {
+        if (stillWaiting()) {
+          current.stalled = true;
+          child.kill("SIGKILL");
+        }
+      }, STALL_LIMIT_MS);
       // The CLI keeps this uuid on the transcript record, so the phone's turn id matches later reads.
       write({ type: "user", ...(messageUuid ? { uuid: messageUuid } : {}), message: { role: "user", content } });
+    },
+    // Adds a message to the running turn. Returns false when no turn can take it.
+    steer(content, messageUuid) {
+      if (!turn || turn.interrupted || exited) {
+        return false;
+      }
+      turn.pendingSteers.add(messageUuid);
+      write({ type: "user", uuid: messageUuid, message: { role: "user", content } });
+      return true;
     },
     interrupt() {
       if (!turn || turn.interrupted) {
         return;
       }
       turn.interrupted = true;
+      clearStallTimers(turn);
       sendControl({ subtype: "interrupt" });
       turn.interruptTimer = setTimer(() => child.kill("SIGKILL"), INTERRUPT_GRACE_MS);
     },
@@ -241,7 +327,7 @@ function spawnClaudeProcess({
 }
 
 // Keeps one Claude Code process per conversation. `runTurn` takes the turn's options and returns
-// { interrupt, kill }; `onDone` gets { result, interrupted, error, stderr } when the turn ends.
+// { steer, interrupt, kill }; `onDone` gets { result, interrupted, error, stderr } when the turn ends.
 // `transcriptStamp()` describes the transcript's current state; a process is reused only while
 // it is unchanged since the process's last turn.
 function createClaudeProcessPool({
@@ -297,6 +383,8 @@ function createClaudeProcessPool({
       cwd,
       sessionId,
       resume,
+      model = null,
+      effort = null,
       transcriptStamp = () => null,
       onClosed = () => {},
     } = options;
@@ -310,6 +398,8 @@ function createClaudeProcessPool({
       && !existing.process.exited
       && !existing.process.busy
       && existing.process.cwd === cwd
+      && existing.process.model === (model || null)
+      && existing.process.effort === (effort || null)
       && isUntouched(existing);
     // A replaced process must be gone before the new one reads the transcript.
     const replaced = existing && !reusable ? retire(sessionId, existing) : null;
@@ -332,6 +422,8 @@ function createClaudeProcessPool({
           sessionId,
           // A conversation whose process was replaced already has a transcript.
           resume: resume || Boolean(existing),
+          model,
+          effort,
           spawnProcess,
           env,
           setTimer,
@@ -355,6 +447,7 @@ function createClaudeProcessPool({
         messageUuid: options.messageUuid,
         onMessage: options.onMessage || (() => {}),
         onPermission: options.onPermission || (async () => ({ allow: false })),
+        onStall: options.onStall,
         onDone: (outcome) => {
           current.lastUsedAt = Date.now();
           if (!current.process.exited) {
@@ -378,6 +471,9 @@ function createClaudeProcessPool({
     }
 
     return {
+      steer(content, messageUuid) {
+        return Boolean(state.process && !state.interrupted && state.process.steer(content, messageUuid));
+      },
       interrupt() {
         if (state.interrupted) {
           return;
@@ -406,8 +502,15 @@ function createClaudeProcessPool({
     }
   }
 
+  // The process id of a conversation's process, if it has one.
+  function pidOf(sessionId) {
+    const entry = entries.get(sessionId);
+    return entry && !entry.process.exited ? entry.process.pid : null;
+  }
+
   return {
     closeAll,
+    pidOf,
     runTurn,
     get size() {
       return entries.size;

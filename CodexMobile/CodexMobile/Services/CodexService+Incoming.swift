@@ -293,6 +293,9 @@ extension CodexService {
         case "serverRequest/resolved":
             handleServerRequestResolved(paramsObject)
 
+        case "gogodex/turnNotice":
+            handleTurnNotice(paramsObject)
+
         case "git/stackedAction/progress":
             handleGitStackedActionProgress(paramsObject)
 
@@ -612,6 +615,17 @@ extension CodexService {
         } else {
             finalizeAllStreamingState()
         }
+    }
+
+    // A bridge notice about a running Claude Code turn (for example, the Mac has not started it
+    // yet); shown in the chat without ending the turn.
+    private func handleTurnNotice(_ paramsObject: IncomingParamsObject?) {
+        guard let threadId = extractThreadID(from: paramsObject),
+              let message = firstStringValue(in: paramsObject, keys: ["message"]),
+              !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        appendSystemMessage(threadId: threadId, text: message, turnId: extractTurnID(from: paramsObject))
     }
 
     private func handleThreadTokenUsageUpdated(_ paramsObject: IncomingParamsObject?) {

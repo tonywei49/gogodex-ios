@@ -199,6 +199,41 @@ test("only a few idle processes are kept", async () => {
   assert.equal(claude.spawned[1].stdinEnded, false);
 });
 
+test("a steered message taken in mid-turn ends with the turn's answer", async () => {
+  const { claude, pool } = setup();
+  const running = turn(pool);
+  assert.ok(claude.spawned[0].args.includes("--replay-user-messages"));
+  assert.equal(running.controller.steer([{ type: "text", text: "also" }], "steer-1"), true);
+  assert.equal(claude.spawned[0].userMessages()[1].uuid, "steer-1");
+  claude.spawned[0].print({ type: "user", isReplay: true, uuid: "steer-1", message: { content: [{ type: "text", text: "also" }] } });
+  claude.spawned[0].print({ type: "result", is_error: false });
+  assert.equal(running.done.length, 1);
+});
+
+test("a message steered in too late keeps the turn open for its own answer", async () => {
+  const { claude, pool } = setup();
+  const messages = [];
+  const running = turn(pool, { onMessage: (message) => messages.push(message.type) });
+  running.controller.steer([{ type: "text", text: "late" }], "steer-2");
+  claude.spawned[0].print({ type: "result", is_error: false });
+  assert.equal(running.done.length, 0);
+  claude.spawned[0].print({ type: "user", isReplay: true, uuid: "steer-2", message: { content: [{ type: "text", text: "late" }] } });
+  claude.spawned[0].print({ type: "assistant", message: { content: [{ type: "text", text: "ok" }] } });
+  claude.spawned[0].print({ type: "result", is_error: false });
+  assert.equal(running.done.length, 1);
+  assert.deepEqual(messages, ["result", "user", "assistant", "result"]);
+});
+
+test("stopping a turn does not wait for steered messages", async () => {
+  const { claude, pool } = setup();
+  const running = turn(pool);
+  running.controller.steer([{ type: "text", text: "x" }], "steer-3");
+  running.controller.interrupt();
+  assert.equal(running.controller.steer([{ type: "text", text: "y" }], "steer-4"), false);
+  claude.spawned[0].print({ type: "result", is_error: false });
+  assert.equal(running.done[0].interrupted, true);
+});
+
 test("permission prompts go to the turn that is running", async () => {
   const { claude, pool } = setup();
   const asked = [];
@@ -221,3 +256,44 @@ test("bridge shutdown ends running and idle processes", async () => {
   assert.deepEqual(claude.spawned[1].signals, ["SIGTERM"]);
   assert.equal(pool.size, 0);
 });
+
+test("the chosen model and effort reach the CLI, and a new choice starts a new process", async () => {
+  const { claude, pool } = setup();
+  turn(pool, { model: "opus", effort: "max" });
+  const args = claude.spawned[0].args;
+  assert.equal(args[args.indexOf("--model") + 1], "opus");
+  assert.equal(args[args.indexOf("--effort") + 1], "max");
+  claude.spawned[0].print({ type: "result", is_error: false });
+
+  turn(pool, { model: "opus", effort: "max" });
+  assert.equal(claude.spawned.length, 1);
+  claude.spawned[0].print({ type: "result", is_error: false });
+
+  turn(pool, { model: "sonnet" });
+  await flush();
+  assert.equal(claude.spawned.length, 2);
+  assert.ok(!claude.spawned[1].args.includes("--effort"));
+});
+
+test("a turn the CLI does not take in is reported, then given up", async () => {
+  const { claude, timers, pool } = setup();
+  let stalls = 0;
+  const waiting = turn(pool, { onStall: () => { stalls += 1; } });
+  timers.runAll();
+  assert.equal(stalls, 1);
+  assert.deepEqual(claude.spawned[0].signals, ["SIGKILL"]);
+  assert.equal(waiting.done[0].stalled, true);
+});
+
+test("a turn the CLI takes in is not reported as stalled", async () => {
+  const { claude, timers, pool } = setup();
+  let stalls = 0;
+  const running = turn(pool, { messageUuid: "m1", onStall: () => { stalls += 1; } });
+  claude.spawned[0].print({ type: "user", isReplay: true, uuid: "m1", message: { content: [] } });
+  timers.runAll();
+  assert.equal(stalls, 0);
+  assert.deepEqual(claude.spawned[0].signals, []);
+  claude.spawned[0].print({ type: "result", is_error: false });
+  assert.equal(running.done[0].stalled, false);
+});
+

@@ -328,6 +328,13 @@ extension CodexThread {
         return metadata?["antigravitySessionId"]?.stringValue
     }
 
+    // The agent whose own models this chat uses; nil for Codex chats.
+    var agentModelProvider: String? {
+        if isClaudeSession { return "claude" }
+        if isAntigravitySession { return "antigravity" }
+        return nil
+    }
+
     // Conversations from another agent that the bridge serves itself: no rename or archive.
     var isExternalAgentSession: Bool {
         isClaudeSession || isAntigravitySession

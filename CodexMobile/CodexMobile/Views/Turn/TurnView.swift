@@ -1306,16 +1306,25 @@ struct TurnView: View {
     // MARK: - Derived UI state
 
     private var orderedModelOptions: [CodexModelOption] {
-        TurnComposerMetaMapper.orderedModels(from: codex.availableModels)
+        if let provider = thread.agentModelProvider {
+            return codex.agentModels(for: provider)
+        }
+        return TurnComposerMetaMapper.orderedModels(from: codex.availableModels)
     }
 
     private var reasoningDisplayOptions: [TurnComposerReasoningDisplayOption] {
-        TurnComposerMetaMapper.reasoningDisplayOptions(
+        if let provider = thread.agentModelProvider {
+            return TurnComposerMetaMapper.reasoningDisplayOptions(from: codex.agentReasoningEfforts(for: provider))
+        }
+        return TurnComposerMetaMapper.reasoningDisplayOptions(
             from: codex.supportedReasoningEffortsForSelectedModel().map(\.reasoningEffort)
         )
     }
 
     private var selectedModelTitle: String {
+        if let provider = thread.agentModelProvider {
+            return codex.agentModelTitle(for: provider)
+        }
         guard let selectedModel = codex.selectedModelOption() else {
             return "GPT-5.5"
         }

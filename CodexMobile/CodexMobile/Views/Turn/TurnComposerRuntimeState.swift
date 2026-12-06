@@ -32,8 +32,20 @@ struct TurnComposerRuntimeState: Equatable {
 
     static func resolve(
         codex: CodexService,
-        reasoningDisplayOptions: [TurnComposerReasoningDisplayOption]
+        reasoningDisplayOptions: [TurnComposerReasoningDisplayOption],
+        agentProvider: String? = nil
     ) -> TurnComposerRuntimeState {
+        if let agentProvider {
+            // Claude Code and Antigravity chats: their own models, and no Codex speed tiers.
+            return TurnComposerRuntimeState(
+                reasoningDisplayOptions: reasoningDisplayOptions,
+                effectiveReasoningEffort: codex.effectiveAgentReasoningEffort(for: agentProvider),
+                selectedReasoningEffort: codex.agentModelSelections[agentProvider]?.effort,
+                reasoningMenuDisabled: reasoningDisplayOptions.isEmpty,
+                selectedServiceTier: nil,
+                supportsFastMode: false
+            )
+        }
         return TurnComposerRuntimeState(
             reasoningDisplayOptions: reasoningDisplayOptions,
             effectiveReasoningEffort: codex.selectedReasoningEffortForSelectedModel(),

@@ -38,9 +38,13 @@ function writeTranscript(projectsDir, mtimeMs) {
 function fakeRunner() {
   const runs = [];
   const runTurn = (options) => {
-    const run = { options, interrupted: false, killed: false };
+    const run = { options, interrupted: false, killed: false, steered: [] };
     runs.push(run);
     return {
+      steer(content, messageUuid) {
+        run.steered.push({ content, messageUuid });
+        return true;
+      },
       interrupt() {
         run.interrupted = true;
       },
@@ -145,6 +149,29 @@ test("a second turn while one is running is refused as busy", async () => {
   assert.equal(responseFor(sent, 2).error.data.errorCode, "claude_busy");
 });
 
+test("a message sent while Claude answers is added to the running turn", async () => {
+  const { router, sent, runner } = makeRouter();
+  router.handlePhoneMessage(phoneRequest(1, "turn/start", { threadId: THREAD_ID, input: [{ type: "text", text: "one" }] }));
+  await settle();
+  const turnId = responseFor(sent, 1).result.turn.id;
+  router.handlePhoneMessage(phoneRequest(2, "turn/steer", { threadId: THREAD_ID, expectedTurnId: turnId, input: [{ type: "text", text: "also this" }] }));
+  await settle();
+
+  assert.equal(responseFor(sent, 2).result.turnId, turnId);
+  assert.equal(runner.runs.length, 1);
+  assert.deepEqual(runner.runs[0].steered.map((entry) => entry.content), [[{ type: "text", text: "also this" }]]);
+});
+
+test("a message steered after the turn ended starts a new turn", async () => {
+  const { router, sent, runner } = makeRouter();
+  router.handlePhoneMessage(phoneRequest(1, "turn/steer", { threadId: THREAD_ID, expectedTurnId: "gone", input: [{ type: "text", text: "late" }] }));
+  await settle();
+
+  assert.equal(responseFor(sent, 1).result.turn.status, "inProgress");
+  assert.equal(runner.runs.length, 1);
+  assert.deepEqual(runner.runs[0].options.content, [{ type: "text", text: "late" }]);
+});
+
 test("permission prompts go to the phone and the phone's answer goes back to Claude", async () => {
   const { router, sent, runner } = makeRouter();
   router.handlePhoneMessage(phoneRequest(1, "turn/start", { threadId: THREAD_ID, input: [{ type: "text", text: "go" }] }));
@@ -162,6 +189,30 @@ test("permission prompts go to the phone and the phone's answer goes back to Cla
   const fileRequest = sent.find((message) => message.method === "item/fileChange/requestApproval");
   router.handlePhoneMessage(JSON.stringify({ id: fileRequest.id, result: { decision: "decline" } }));
   assert.deepEqual(await declined, { allow: false });
+});
+
+test("a prompt still waiting is sent again when the phone reopens the conversation or the list", async () => {
+  const { router, sent, runner } = makeRouter();
+  router.handlePhoneMessage(phoneRequest(1, "turn/start", { threadId: THREAD_ID, input: [{ type: "text", text: "go" }] }));
+  await settle();
+  const allowed = runner.runs[0].options.onPermission({ tool_name: "Bash", input: { command: "git log" }, tool_use_id: "t1" });
+  const prompts = () => sent.filter((message) => message.method === "item/commandExecution/requestApproval");
+  assert.equal(prompts().length, 1);
+
+  router.handlePhoneMessage(phoneRequest(2, "thread/resume", { threadId: THREAD_ID }));
+  await settle();
+  assert.equal(prompts().length, 2);
+  assert.equal(prompts()[1].id, prompts()[0].id);
+
+  router.takeProviderParams({ gogodexProviders: ["claude"] });
+  await settle();
+  assert.equal(prompts().length, 3);
+
+  router.handlePhoneMessage(JSON.stringify({ id: prompts()[0].id, result: { decision: "accept" } }));
+  assert.deepEqual(await allowed, { allow: true });
+  router.handlePhoneMessage(phoneRequest(3, "thread/read", { threadId: THREAD_ID }));
+  await settle();
+  assert.equal(prompts().length, 3);
 });
 
 test("reads during a turn show it running, so the phone can find it to stop it", async () => {

@@ -126,6 +126,19 @@ test("replays a transcript as turns with messages, reasoning and tool calls", ()
   assert.equal(second.items[1].text, "Looks good.");
 });
 
+test("shows a message steered into a turn inside that turn", () => {
+  const turns = buildTurns([
+    userRecord("u1", "Run the tests"),
+    assistantRecord("a1", { type: "text", text: "Running." }),
+    { type: "attachment", uuid: "q1", attachment: { type: "queued_command", prompt: [{ type: "text", text: "and lint" }], source_uuid: "s1" } },
+    assistantRecord("a2", { type: "text", text: "Lint is clean." }),
+  ]);
+
+  assert.equal(turns.length, 1);
+  assert.deepEqual(turns[0].items.map((item) => item.type), ["userMessage", "agentMessage", "userMessage", "agentMessage"]);
+  assert.equal(turns[0].items[2].content[0].text, "and lint");
+});
+
 test("does not show a stop marker as a prompt", () => {
   const turns = buildTurns([
     userRecord("u1", "Count to 300"),
