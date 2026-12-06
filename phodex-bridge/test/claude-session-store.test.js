@@ -70,7 +70,8 @@ function makeStore() {
   writeSession(projectsDir, "-scratch", "33333333-2222-3333-4444-555555555555", [
     { ...userRecord("s1", "scratch work"), cwd: "/Users/me/Library/Application Support/Claude/scratch-workspaces/x" },
   ]);
-  return { projectsDir, store: createClaudeSessionStore({ projectsDir, logger: quietLogger }) };
+  const appSessionsDir = path.join(projectsDir, "no-app-sessions");
+  return { projectsDir, store: createClaudeSessionStore({ projectsDir, appSessionsDir, logger: quietLogger }) };
 }
 
 test("lists Claude sessions as read-only Codex-shaped threads", () => {
@@ -97,11 +98,32 @@ test("lists a conversation whose first message carries a large image", () => {
     userRecord("u1", [image, { type: "text", text: "Design a bulldog character" }]),
     assistantRecord("a1", { type: "text", text: "Sure." }),
   ]);
-  const store = createClaudeSessionStore({ projectsDir, logger: quietLogger });
+  const store = createClaudeSessionStore({ projectsDir, appSessionsDir: path.join(projectsDir, "none"), logger: quietLogger });
 
   const threads = store.listThreads();
   assert.equal(threads.length, 1);
   assert.equal(threads[0].title, "[image] Design a bulldog character");
+});
+
+test("shows the title Claude on the Mac gives a conversation in its sidebar", () => {
+  const projectsDir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-store-"));
+  writeSession(projectsDir, "-Users-me-app", SESSION_ID, sampleRecords());
+  const appSessionsDir = path.join(projectsDir, "app");
+  const orgDir = path.join(appSessionsDir, "account", "org");
+  fs.mkdirSync(orgDir, { recursive: true });
+  const recordPath = path.join(orgDir, "local_abc.json");
+  fs.writeFileSync(recordPath, JSON.stringify({ sessionId: "local_abc", cliSessionId: SESSION_ID, title: "Fix login on iOS" }));
+  fs.writeFileSync(path.join(orgDir, "local_untitled.json"), JSON.stringify({ cliSessionId: "other", title: "" }));
+  const store = createClaudeSessionStore({ projectsDir, appSessionsDir, logger: quietLogger });
+
+  assert.equal(store.listThreads()[0].title, "Fix login on iOS");
+  assert.equal(store.listThreads()[0].name, "Fix login on iOS");
+
+  fs.writeFileSync(recordPath, JSON.stringify({ sessionId: "local_abc", cliSessionId: SESSION_ID, title: "Login fixed, renamed" }));
+  assert.equal(store.listThreads()[0].title, "Login fixed, renamed");
+
+  fs.rmSync(recordPath);
+  assert.equal(store.listThreads()[0].title, "Login bug");
 });
 
 test("replays a transcript as turns with messages, reasoning and tool calls", () => {

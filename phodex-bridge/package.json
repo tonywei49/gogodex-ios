@@ -1,6 +1,6 @@
 {
   "name": "gogodex",
-  "version": "1.5.8",
+  "version": "1.5.9",
   "description": "Local bridge between Codex and the Gogodex mobile app. Run `gogodex up` to start.",
   "main": "src/index.js",
   "bin": {

@@ -27,6 +27,9 @@ const MAX_PARSED_SESSIONS_CACHED = 4;
 const MAX_TOOL_SUMMARY_LENGTH = 160;
 // Claude Desktop runs throwaway agent work in scratch folders; those are not projects people browse.
 const HIDDEN_CWD_PATTERN = /\/Library\/Application Support\/Claude\/|\/scratch-workspaces\//;
+// Claude Desktop keeps one record per conversation here (<account>/<org>/local_<id>.json),
+// with the title its sidebar shows and the CLI session it belongs to.
+const DEFAULT_APP_SESSIONS_DIR = path.join(os.homedir(), "Library", "Application Support", "Claude", "claude-code-sessions");
 
 // Deliberately free of "not found" wording: the iOS app must not read it as a deleted thread.
 const CLAUDE_READ_ONLY_MESSAGE =
@@ -389,6 +392,7 @@ function toThreadObject(summary, { writable = false } = {}) {
 
 function createClaudeSessionStore({
   projectsDir = path.join(os.homedir(), ".claude", "projects"),
+  appSessionsDir = DEFAULT_APP_SESSIONS_DIR,
   fileSystem = fs,
   maxThreads = DEFAULT_MAX_THREADS,
   writable = false,
@@ -400,6 +404,68 @@ function createClaudeSessionStore({
   const summaryCache = new Map();
   // sessionId -> { mtimeMs, size, turns }
   const parsedSessions = new Map();
+  // record file -> { mtimeMs, size, entry: { cliSessionIds, title } | null }
+  const appRecordCache = new Map();
+
+  function listDirectory(dirPath) {
+    try {
+      return fileSystem.readdirSync(dirPath, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+  }
+
+  function readAppRecord(filePath) {
+    try {
+      const record = JSON.parse(fileSystem.readFileSync(filePath, "utf8"));
+      const title = typeof record?.title === "string" ? record.title.trim() : "";
+      const cliSessionIds = [record?.cliSessionId, record?.lastAssistantCliSessionId].filter((id) => typeof id === "string" && id);
+      return title && cliSessionIds.length > 0 ? { cliSessionIds, title } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // CLI session id -> the title Claude Desktop's sidebar shows for that conversation.
+  function readAppTitles() {
+    const titles = new Map();
+    const seen = new Set();
+    for (const account of listDirectory(appSessionsDir)) {
+      if (!account.isDirectory()) continue;
+      for (const org of listDirectory(path.join(appSessionsDir, account.name))) {
+        if (!org.isDirectory()) continue;
+        const orgDir = path.join(appSessionsDir, account.name, org.name);
+        for (const file of listDirectory(orgDir)) {
+          if (!file.isFile() || !/^local_.*\.json$/.test(file.name)) continue;
+          const filePath = path.join(orgDir, file.name);
+          seen.add(filePath);
+          let stat;
+          try {
+            stat = fileSystem.statSync(filePath);
+          } catch {
+            continue;
+          }
+          let cached = appRecordCache.get(filePath);
+          if (!cached || cached.mtimeMs !== stat.mtimeMs || cached.size !== stat.size) {
+            cached = { mtimeMs: stat.mtimeMs, size: stat.size, entry: readAppRecord(filePath) };
+            appRecordCache.set(filePath, cached);
+          }
+          for (const id of cached.entry?.cliSessionIds || []) {
+            titles.set(id, cached.entry.title);
+          }
+        }
+      }
+    }
+    for (const filePath of appRecordCache.keys()) {
+      if (!seen.has(filePath)) appRecordCache.delete(filePath);
+    }
+    return titles;
+  }
+
+  function withAppTitle(summary, titles) {
+    const title = titles.get(summary.sessionId);
+    return title ? { ...summary, title: truncate(title, MAX_TITLE_LENGTH) } : summary;
+  }
 
   function listSessionFiles() {
     let projectDirs = [];
@@ -466,7 +532,8 @@ function createClaudeSessionStore({
 
   // Newest Claude sessions as Codex-shaped thread objects.
   function listThreads() {
-    return readSummaries().slice(0, maxThreads).map((summary) => toThreadObject(summary, threadOptions));
+    const titles = readAppTitles();
+    return readSummaries().slice(0, maxThreads).map((summary) => toThreadObject(withAppTitle(summary, titles), threadOptions));
   }
 
   function findSummary(threadId) {
@@ -520,7 +587,7 @@ function createClaudeSessionStore({
 
   async function readThread(threadId, { includeTurns = false } = {}) {
     const summary = requireSummary(threadId);
-    const thread = toThreadObject(summary, threadOptions);
+    const thread = toThreadObject(withAppTitle(summary, readAppTitles()), threadOptions);
     if (includeTurns) {
       thread.turns = await readTurns(summary);
     }
