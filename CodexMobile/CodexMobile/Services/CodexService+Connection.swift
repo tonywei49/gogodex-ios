@@ -17,6 +17,8 @@ extension CodexService {
     private static let maxTrustedReconnectFailures = 3
     private static let connectionBootstrapRequestTimeoutNanoseconds: UInt64 = 12_000_000_000
     private static let planModeProbeTimeoutNanoseconds: UInt64 = 5_000_000_000
+    // A slow network still answers a ping within this; only a dead socket does not.
+    static let socketLivenessTimeoutNanoseconds: UInt64 = 4_000_000_000
     private static let trustedReconnectRecoveryMessage =
         "Secure reconnect could not be restored from the saved session. Try reconnecting again."
 
@@ -435,6 +437,32 @@ extension CodexService {
     }
 
     // Classifies socket failures so transient relay hiccups reconnect, while dead pairings are forgotten.
+    // iOS can drop the socket while the app is suspended without telling it, so the app still
+    // looks connected and its requests wait for nothing. Pings the relay and, when nothing
+    // answers, goes through the normal disconnect path, which reconnects and keeps the pairing.
+    func recoverIfSocketStoppedAnswering(reason: String) async {
+        guard isConnected,
+              !isConnecting,
+              !isAppReviewDemoMode,
+              !isCheckingSocketLiveness else {
+            return
+        }
+        isCheckingSocketLiveness = true
+        defer { isCheckingSocketLiveness = false }
+
+        let checkedTask = webSocketTask
+        let checkedConnection = webSocketConnection
+        let answered = await pingCurrentSocket(timeoutNanoseconds: Self.socketLivenessTimeoutNanoseconds)
+        guard !answered,
+              isConnected,
+              webSocketTask === checkedTask,
+              webSocketConnection === checkedConnection else {
+            return
+        }
+        debugSyncLog("socket stopped answering (\(reason)); reconnecting")
+        handleReceiveError(CodexServiceError.disconnected)
+    }
+
     func handleReceiveError(
         _ error: Error,
         relayCloseCode: NWProtocolWebSocket.CloseCode? = nil

@@ -385,6 +385,10 @@ extension CodexService {
         }
         markThreadNeedingCanonicalHistoryReconcile(threadId)
         refreshThreadTimelineState(for: threadId)
+        // A chat that does not load may be waiting on a socket that is gone.
+        Task { @MainActor [weak self] in
+            await self?.recoverIfSocketStoppedAnswering(reason: "history-timeout")
+        }
     }
 
     func clearDeferredThreadHistoryErrorIfNeeded(threadId: String) {

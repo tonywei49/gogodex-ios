@@ -461,6 +461,10 @@ final class CodexService {
     var webSocketTask: URLSessionWebSocketTask?
     // Raw frame buffer used when the relay runs over manual TCP websocket framing.
     var manualWebSocketReadBuffer = Data()
+    // Answers a liveness ping sent over the manual TCP websocket framing.
+    @ObservationIgnored var manualWebSocketPongHandler: (() -> Void)?
+    // True while a liveness ping is waiting, so checks do not pile up.
+    @ObservationIgnored var isCheckingSocketLiveness = false
     var usesManualWebSocketTransport = false
     let webSocketQueue = DispatchQueue(label: "CodexMobile.WebSocket", qos: .userInitiated)
     var pendingRequests: [String: CheckedContinuation<RPCMessage, Error>] = [:]

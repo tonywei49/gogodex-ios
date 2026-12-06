@@ -234,6 +234,55 @@ extension CodexService {
         }
     }
 
+    // Pings the relay over the current socket and reports whether it answered in time.
+    func pingCurrentSocket(timeoutNanoseconds: UInt64) async -> Bool {
+        let probe = CodexSocketPingProbe()
+        if usesManualWebSocketTransport {
+            guard let connection = webSocketConnection else {
+                return false
+            }
+            manualWebSocketPongHandler = { probe.finish(true) }
+            Task { @MainActor [weak self] in
+                do {
+                    try await self?.sendManualWebSocketFrame(opcode: 0x9, payload: Data(), on: connection)
+                } catch {
+                    probe.finish(false)
+                }
+            }
+        } else if let task = webSocketTask {
+            task.sendPing { error in
+                probe.finish(error == nil)
+            }
+        } else if let connection = webSocketConnection {
+            let metadata = NWProtocolWebSocket.Metadata(opcode: .ping)
+            metadata.setPongHandler(webSocketQueue) { error in
+                probe.finish(error == nil)
+            }
+            let context = NWConnection.ContentContext(identifier: "codex-ping", metadata: [metadata])
+            connection.send(
+                content: Data(),
+                contentContext: context,
+                isComplete: true,
+                completion: .contentProcessed { error in
+                    if error != nil {
+                        probe.finish(false)
+                    }
+                }
+            )
+        } else {
+            return false
+        }
+
+        let timeoutTask = Task {
+            try? await Task.sleep(nanoseconds: timeoutNanoseconds)
+            probe.finish(false)
+        }
+        defer { timeoutTask.cancel() }
+        let answered = await probe.wait()
+        manualWebSocketPongHandler = nil
+        return answered
+    }
+
     func startReceiveLoop(with connection: NWConnection) {
         receiveNextMessage(on: connection)
     }
@@ -790,7 +839,9 @@ extension CodexService {
             case 0x9:
                 try await sendManualWebSocketFrame(opcode: 0xA, payload: frame.payload, on: connection)
             case 0xA:
-                break
+                let pongHandler = manualWebSocketPongHandler
+                manualWebSocketPongHandler = nil
+                pongHandler?()
             default:
                 break
             }
@@ -927,6 +978,39 @@ extension CodexService {
             receiveRaw(on: connection) { result in
                 continuation.resume(with: result)
             }
+        }
+    }
+}
+
+// Settles a liveness ping once: pong, send failure or timeout, whichever comes first.
+final class CodexSocketPingProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Bool, Never>?
+    private var result: Bool?
+
+    func finish(_ answered: Bool) {
+        lock.lock()
+        guard result == nil else {
+            lock.unlock()
+            return
+        }
+        result = answered
+        let waiting = continuation
+        continuation = nil
+        lock.unlock()
+        waiting?.resume(returning: answered)
+    }
+
+    func wait() async -> Bool {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if let result {
+                lock.unlock()
+                continuation.resume(returning: result)
+                return
+            }
+            self.continuation = continuation
+            lock.unlock()
         }
     }
 }

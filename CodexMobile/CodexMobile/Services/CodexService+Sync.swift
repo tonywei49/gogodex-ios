@@ -101,6 +101,9 @@ extension CodexService {
         isAppInForeground = isForeground
         if isForeground {
             if isConnected && isInitialized {
+                Task { @MainActor [weak self] in
+                    await self?.recoverIfSocketStoppedAnswering(reason: "foreground")
+                }
                 startSyncLoop()
                 requestImmediateSync(threadId: activeThreadId)
                 // Re-check bridge-managed state when the app becomes active again.
