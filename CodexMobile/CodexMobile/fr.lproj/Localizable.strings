@@ -268,3 +268,12 @@
 "How phone messages reach %@ on your Mac" = "Comment les messages du téléphone arrivent dans %@ sur votre Mac";
 "Command copied" = "Commande copiée";
 "Copy command: %@" = "Copier la commande : %@";
+
+/* Read-only conversation notice */
+"Read-only" = "Lecture seule";
+"Continue this chat in Claude Code on your Mac." = "Poursuivez cette conversation dans Claude Code sur votre Mac.";
+"You can read this chat on your phone, but it can only be continued on your Mac." = "Vous pouvez lire cette conversation sur votre téléphone, mais elle ne peut être poursuivie que sur votre Mac.";
+"Continue this chat in Antigravity on your Mac." = "Poursuivez cette conversation dans Antigravity sur votre Mac.";
+"Google doesn't let other apps open Antigravity desktop chats yet, so the phone only sees the title. Chats started with the Antigravity CLI (agy) can be continued on the phone." = "Google ne permet pas encore aux autres apps d’ouvrir les conversations d’Antigravity pour ordinateur : le téléphone n’en voit que le titre. Les conversations lancées avec la CLI Antigravity (agy) peuvent être poursuivies sur le téléphone.";
+"%@ conversation, read-only on your phone" = "Conversation %@, en lecture seule sur votre téléphone";
+"Read-only · %lld" = "Lecture seule · %lld";

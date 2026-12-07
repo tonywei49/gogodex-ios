@@ -268,3 +268,12 @@
 "How phone messages reach %@ on your Mac" = "휴대폰 메시지를 Mac의 %@에 반영하는 방법";
 "Command copied" = "명령을 복사했습니다";
 "Copy command: %@" = "명령 복사: %@";
+
+/* Read-only conversation notice */
+"Read-only" = "읽기 전용";
+"Continue this chat in Claude Code on your Mac." = "이 대화는 Mac의 Claude Code에서 이어서 진행하세요.";
+"You can read this chat on your phone, but it can only be continued on your Mac." = "이 대화는 휴대폰에서 읽을 수 있지만 이어서 진행하는 것은 Mac에서만 가능합니다.";
+"Continue this chat in Antigravity on your Mac." = "이 대화는 Mac의 Antigravity에서 이어서 진행하세요.";
+"Google doesn't let other apps open Antigravity desktop chats yet, so the phone only sees the title. Chats started with the Antigravity CLI (agy) can be continued on the phone." = "Google은 아직 다른 앱이 Antigravity 데스크톱 대화를 열 수 없도록 하고 있어 휴대폰에서는 제목만 보입니다. Antigravity CLI(agy)로 시작한 대화는 휴대폰에서 이어서 진행할 수 있습니다.";
+"%@ conversation, read-only on your phone" = "%@ 대화, 휴대폰에서 읽기 전용";
+"Read-only · %lld" = "읽기 전용 · %lld";

@@ -3,25 +3,26 @@
 //   chats, Antigravity desktop chats) and says where to continue them.
 // Layer: View Component
 // Exports: ReadOnlyConversationNoticeCard
-// Depends on: SwiftUI, GlassAccessoryCard, AppFont
+// Depends on: SwiftUI, GlassAccessoryCard, AppFont, Localizable.strings
 
 import SwiftUI
 
 struct ReadOnlyConversationNoticeCard: View {
     let source: String
-    let headline: String
-    let detail: String
+    // Localization keys (English text); each is shown in the app's language.
+    let headline: LocalizedStringKey
+    let detail: LocalizedStringKey
 
     static let claudeCode = ReadOnlyConversationNoticeCard(
         source: "Claude Code",
         headline: "Continue this chat in Claude Code on your Mac.",
-        detail: "這個對話目前只能在手機上查看，請在 Mac 上的 Claude Code 繼續。"
+        detail: "You can read this chat on your phone, but it can only be continued on your Mac."
     )
 
     static let antigravityDesktop = ReadOnlyConversationNoticeCard(
         source: "Antigravity",
-        headline: "Google doesn't let other apps open Antigravity desktop chats yet. Continue it in Antigravity on your Mac.",
-        detail: "這是 Antigravity 桌面 App 的對話，Google 目前不開放其他 App 開啟或接續，所以手機只能看到標題。用 Antigravity CLI（agy）開的對話可以在手機上繼續。"
+        headline: "Continue this chat in Antigravity on your Mac.",
+        detail: "Google doesn't let other apps open Antigravity desktop chats yet, so the phone only sees the title. Chats started with the Antigravity CLI (agy) can be continued on the phone."
     )
 
     var body: some View {
@@ -61,6 +62,6 @@ struct ReadOnlyConversationNoticeCard: View {
             EmptyView()
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(source) conversation, read-only on your phone")
+        .accessibilityLabel(Text("\(source) conversation, read-only on your phone"))
     }
 }

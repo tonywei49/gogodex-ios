@@ -268,3 +268,12 @@
 "How phone messages reach %@ on your Mac" = "手機訊息如何同步到 Mac 上的 %@";
 "Command copied" = "已複製指令";
 "Copy command: %@" = "複製指令：%@";
+
+/* Read-only conversation notice */
+"Read-only" = "唯讀";
+"Continue this chat in Claude Code on your Mac." = "請在 Mac 上的 Claude Code 繼續這個對話。";
+"You can read this chat on your phone, but it can only be continued on your Mac." = "這個對話可以在手機上查看，但只能在 Mac 上繼續。";
+"Continue this chat in Antigravity on your Mac." = "請在 Mac 上的 Antigravity 繼續這個對話。";
+"Google doesn't let other apps open Antigravity desktop chats yet, so the phone only sees the title. Chats started with the Antigravity CLI (agy) can be continued on the phone." = "Google 目前不開放其他 App 開啟 Antigravity 桌面 App 的對話，所以手機只看得到標題。用 Antigravity CLI（agy）開的對話可以在手機上繼續。";
+"%@ conversation, read-only on your phone" = "%@ 對話，手機上唯讀";
+"Read-only · %lld" = "唯讀 · %lld";

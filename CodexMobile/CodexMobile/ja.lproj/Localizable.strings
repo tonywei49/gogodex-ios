@@ -268,3 +268,12 @@
 "How phone messages reach %@ on your Mac" = "スマートフォンのメッセージを Mac の %@ に反映する方法";
 "Command copied" = "コマンドをコピーしました";
 "Copy command: %@" = "コマンドをコピー: %@";
+
+/* Read-only conversation notice */
+"Read-only" = "読み取り専用";
+"Continue this chat in Claude Code on your Mac." = "この会話は Mac の Claude Code で続けてください。";
+"You can read this chat on your phone, but it can only be continued on your Mac." = "この会話はスマートフォンで読めますが、続けられるのは Mac だけです。";
+"Continue this chat in Antigravity on your Mac." = "この会話は Mac の Antigravity で続けてください。";
+"Google doesn't let other apps open Antigravity desktop chats yet, so the phone only sees the title. Chats started with the Antigravity CLI (agy) can be continued on the phone." = "Google はまだ他のアプリが Antigravity デスクトップの会話を開くことを許可していないため、スマートフォンにはタイトルしか表示されません。Antigravity CLI（agy）で始めた会話はスマートフォンで続けられます。";
+"%@ conversation, read-only on your phone" = "%@ の会話（スマートフォンでは読み取り専用）";
+"Read-only · %lld" = "読み取り専用 · %lld";
