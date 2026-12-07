@@ -53,7 +53,7 @@ struct OnboardingWelcomePage: View {
                         Text("Gogodex")
                             .font(AppFont.system(size: 32, weight: .bold))
 
-                        Text("Control Codex from your iPhone.")
+                        Text("Control Codex, Claude Code and Antigravity from your iPhone.")
                             .font(AppFont.subheadline(weight: .regular))
                             .foregroundStyle(.white.opacity(0.5))
                     }

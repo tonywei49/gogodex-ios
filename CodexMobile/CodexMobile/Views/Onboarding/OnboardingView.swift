@@ -10,11 +10,17 @@ struct OnboardingView: View {
     let onScanQRCode: () -> Void
     let onPairWithCode: () -> Void
     @State private var currentPage = 0
-    @State private var isShowingCodexInstallReminder = false
+    @State private var isShowingAgentInstallReminder = false
 
     private let pageCount = 5
-    private let codexInstallStepIndex = 2
-    private let codexInstallCommand = "npm install -g @openai/codex@latest"
+    private let agentInstallStepIndex = 2
+
+    // Each supported agent's install command; any one of them is enough.
+    static let agentInstallCommands = [
+        OnboardingLabeledCommand(label: "Codex", command: "npm install -g @openai/codex@latest"),
+        OnboardingLabeledCommand(label: "Claude Code", command: "curl -fsSL https://claude.ai/install.sh | bash"),
+        OnboardingLabeledCommand(label: "Antigravity CLI", command: "curl -fsSL https://antigravity.google/cli/install.sh | bash"),
+    ]
 
     var body: some View {
         ZStack {
@@ -31,9 +37,9 @@ struct OnboardingView: View {
                     OnboardingStepPage(
                         stepNumber: 1,
                         icon: "terminal",
-                        title: "Install Codex CLI",
-                        description: "The AI coding agent that lives in your terminal. Gogodex connects to it from your iPhone.",
-                        command: codexInstallCommand
+                        title: "Install a Coding Agent",
+                        description: "Gogodex works with Codex, Claude Code and the Antigravity CLI. Install at least one on your computer.",
+                        labeledCommands: Self.agentInstallCommands
                     )
                     .tag(2)
 
@@ -62,13 +68,13 @@ struct OnboardingView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .alert("Install Codex CLI First", isPresented: $isShowingCodexInstallReminder) {
+        .alert("Install a Coding Agent First", isPresented: $isShowingAgentInstallReminder) {
             Button("Stay Here", role: .cancel) {}
             Button("Continue Anyway") {
                 advanceToNextPage()
             }
         } message: {
-            Text("Copy and paste the Codex install command on your computer before moving on. Gogodex will not work until Codex CLI is installed and available in your PATH.")
+            Text("Run one of the install commands on your computer before moving on. Gogodex needs Codex, Claude Code or the Antigravity CLI installed on it.")
         }
     }
 
@@ -162,9 +168,9 @@ struct OnboardingView: View {
     }
 
     private func handleContinue() {
-        // The CLI install step is a hard requirement, so warn before advancing.
-        if currentPage == codexInstallStepIndex {
-            isShowingCodexInstallReminder = true
+        // An installed agent CLI is a hard requirement, so warn before advancing.
+        if currentPage == agentInstallStepIndex {
+            isShowingAgentInstallReminder = true
             return
         }
 

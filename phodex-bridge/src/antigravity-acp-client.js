@@ -16,13 +16,17 @@ const DEFAULT_IDLE_STOP_MS = 10 * 60 * 1000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 60 * 1000;
 const STDERR_TAIL_LENGTH = 400;
 
-// Finds the `agy` binary: GOGODEX_AGY_PATH, then the installer's ~/.gemini/bin, then PATH.
+// Finds the `agy` binary: GOGODEX_AGY_PATH, then the installers' locations (the CLI installer's
+// ~/.local/bin, the desktop app's ~/.gemini/bin), then PATH. A launchd bridge's PATH has neither.
 function resolveAgyPath({ env = process.env, fileSystem = fs, homeDir = os.homedir() } = {}) {
   const configured = typeof env.GOGODEX_AGY_PATH === "string" ? env.GOGODEX_AGY_PATH.trim() : "";
   if (configured) {
     return configured;
   }
-  const candidates = [path.join(homeDir, ".gemini", "bin", "agy")];
+  const candidates = [
+    path.join(homeDir, ".local", "bin", "agy"),
+    path.join(homeDir, ".gemini", "bin", "agy"),
+  ];
   for (const dir of String(env.PATH || "").split(path.delimiter)) {
     if (dir) {
       candidates.push(path.join(dir, "agy"));

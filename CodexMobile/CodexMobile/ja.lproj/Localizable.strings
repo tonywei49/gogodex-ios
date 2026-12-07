@@ -27,7 +27,7 @@
 "Context window" = "コンテキストウィンドウ";
 "Continue" = "続ける";
 "Continue Anyway" = "それでも続ける";
-"Control Codex from your iPhone." = "iPhone から Codex を操作します。";
+"Control Codex, Claude Code and Antigravity from your iPhone." = "iPhone から Codex、Claude Code、Antigravity を操作。";
 "Copied" = "コピーしました";
 "Copy Command" = "コマンドをコピー";
 "Denied" = "拒否済み";
@@ -61,8 +61,8 @@
 "Japanese" = "日本語";
 "I Updated It" = "更新しました";
 "Info" = "情報";
-"Install Codex CLI" = "Codex CLI をインストール";
-"Install Codex CLI First" = "先に Codex CLI をインストール";
+"Install a Coding Agent" = "コーディングエージェントをインストール";
+"Install a Coding Agent First" = "先にコーディングエージェントをインストールしてください";
 "Install the Bridge" = "ブリッジをインストール";
 "Install the latest Gogodex build on this iPhone." = "この iPhone に最新の Gogodex ビルドをインストールしてください。";
 "Installed" = "インストール済み";
@@ -174,7 +174,7 @@
 "View Pro" = "Pro を表示";
 "Voice mode" = "音声モード";
 "Voice mode with speech-to-text" = "音声入力付き音声モード";
-"Talk to Codex with speech-to-text" = "音声テキスト変換で Codex に話しかける";
+"Talk to your agent with speech-to-text" = "音声入力でエージェントと話す";
 "Wake Screen" = "画面を起こす";
 "Waking Screen..." = "画面を起動中...";
 "We couldn't load the available plans yet. Try again in a moment." = "利用可能なプランをまだ読み込めませんでした。しばらくしてから再試行してください。";
@@ -201,8 +201,8 @@
 "Edit computer name" = "コンピュータ名を編集";
 "Gogodex" = "Gogodex";
 "Gogodex can keep your Mac awake with macOS caffeinate while the bridge is running, but it starts disabled by default. You can enable it later in Settings if you want." = "Gogodex はブリッジ実行中に macOS caffeinate で Mac のスリープを防げますが、既定では無効です。必要なら後で設定から有効にできます。";
-"Copy and paste the Codex install command on your computer before moving on. Gogodex will not work until Codex CLI is installed and available in your PATH." = "先にコンピュータで Codex インストールコマンドをコピーして貼り付けてください。Codex CLI がインストールされ、PATH で利用可能になるまで Gogodex は動作しません。";
-"The AI coding agent that lives in your terminal. Gogodex connects to it from your iPhone." = "ターミナル内で動作する AI コーディングエージェントです。Gogodex は iPhone からそれに接続します。";
+"Run one of the install commands on your computer before moving on. Gogodex needs Codex, Claude Code or the Antigravity CLI installed on it." = "次に進む前に、いずれかのインストールコマンドをコンピュータで実行してください。Gogodex には Codex、Claude Code、Antigravity CLI のいずれかが必要です。";
+"Gogodex works with Codex, Claude Code and the Antigravity CLI. Install at least one on your computer." = "Gogodex は Codex、Claude Code、Antigravity CLI に対応しています。コンピュータに少なくとも 1 つインストールしてください。";
 "Gogodex connects to Codex running on your computer. Buying Pro unlocks the app, but you still need Codex already logged in on that computer." = "Gogodex はコンピュータ上で動作する Codex に接続します。Pro を購入するとアプリは解除されますが、そのコンピュータで Codex にログイン済みである必要があります。";
 "Gogodex couldn’t confirm your Pro access yet. Check your connection, retry, or restore your App Store purchases." = "Gogodex はまだ Pro アクセスを確認できませんでした。接続を確認するか、再試行するか、App Store の購入を復元してください。";
 "Gogodex is thinking" = "Gogodex が考えています";
@@ -277,3 +277,5 @@
 "Google doesn't let other apps open Antigravity desktop chats yet, so the phone only sees the title. Chats started with the Antigravity CLI (agy) can be continued on the phone." = "Google はまだ他のアプリが Antigravity デスクトップの会話を開くことを許可していないため、スマートフォンにはタイトルしか表示されません。Antigravity CLI（agy）で始めた会話はスマートフォンで続けられます。";
 "%@ conversation, read-only on your phone" = "%@ の会話（スマートフォンでは読み取り専用）";
 "Read-only · %lld" = "読み取り専用 · %lld";
+"Codex, Claude Code and Antigravity" = "Codex、Claude Code、Antigravity";
+"Switch between coding agents in one app" = "1 つのアプリでコーディングエージェントを切り替え";

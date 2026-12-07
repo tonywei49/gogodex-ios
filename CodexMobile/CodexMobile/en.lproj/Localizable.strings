@@ -27,7 +27,7 @@
 "Context window" = "Context window";
 "Continue" = "Continue";
 "Continue Anyway" = "Continue Anyway";
-"Control Codex from your iPhone." = "Control Codex from your iPhone.";
+"Control Codex, Claude Code and Antigravity from your iPhone." = "Control Codex, Claude Code and Antigravity from your iPhone.";
 "Copied" = "Copied";
 "Copy Command" = "Copy Command";
 "Denied" = "Denied";
@@ -61,8 +61,8 @@
 "Japanese" = "Japanese";
 "I Updated It" = "I Updated It";
 "Info" = "Info";
-"Install Codex CLI" = "Install Codex CLI";
-"Install Codex CLI First" = "Install Codex CLI First";
+"Install a Coding Agent" = "Install a Coding Agent";
+"Install a Coding Agent First" = "Install a Coding Agent First";
 "Install the Bridge" = "Install the Bridge";
 "Install the latest Gogodex build on this iPhone." = "Install the latest Gogodex build on this iPhone.";
 "Installed" = "Installed";
@@ -174,7 +174,7 @@
 "View Pro" = "View Pro";
 "Voice mode" = "Voice mode";
 "Voice mode with speech-to-text" = "Voice mode with speech-to-text";
-"Talk to Codex with speech-to-text" = "Talk to Codex with speech-to-text";
+"Talk to your agent with speech-to-text" = "Talk to your agent with speech-to-text";
 "Wake Screen" = "Wake Screen";
 "Waking Screen..." = "Waking Screen...";
 "We couldn't load the available plans yet. Try again in a moment." = "We couldn't load the available plans yet. Try again in a moment.";
@@ -201,8 +201,8 @@
 "Edit computer name" = "Edit computer name";
 "Gogodex" = "Gogodex";
 "Gogodex can keep your Mac awake with macOS caffeinate while the bridge is running, but it starts disabled by default. You can enable it later in Settings if you want." = "Gogodex can keep your Mac awake with macOS caffeinate while the bridge is running, but it starts disabled by default. You can enable it later in Settings if you want.";
-"Copy and paste the Codex install command on your computer before moving on. Gogodex will not work until Codex CLI is installed and available in your PATH." = "Copy and paste the Codex install command on your computer before moving on. Gogodex will not work until Codex CLI is installed and available in your PATH.";
-"The AI coding agent that lives in your terminal. Gogodex connects to it from your iPhone." = "The AI coding agent that lives in your terminal. Gogodex connects to it from your iPhone.";
+"Run one of the install commands on your computer before moving on. Gogodex needs Codex, Claude Code or the Antigravity CLI installed on it." = "Run one of the install commands on your computer before moving on. Gogodex needs Codex, Claude Code or the Antigravity CLI installed on it.";
+"Gogodex works with Codex, Claude Code and the Antigravity CLI. Install at least one on your computer." = "Gogodex works with Codex, Claude Code and the Antigravity CLI. Install at least one on your computer.";
 "Gogodex connects to Codex running on your computer. Buying Pro unlocks the app, but you still need Codex already logged in on that computer." = "Gogodex connects to Codex running on your computer. Buying Pro unlocks the app, but you still need Codex already logged in on that computer.";
 "Gogodex couldn’t confirm your Pro access yet. Check your connection, retry, or restore your App Store purchases." = "Gogodex couldn’t confirm your Pro access yet. Check your connection, retry, or restore your App Store purchases.";
 "Gogodex is thinking" = "Gogodex is thinking";
@@ -277,3 +277,5 @@
 "Google doesn't let other apps open Antigravity desktop chats yet, so the phone only sees the title. Chats started with the Antigravity CLI (agy) can be continued on the phone." = "Google doesn't let other apps open Antigravity desktop chats yet, so the phone only sees the title. Chats started with the Antigravity CLI (agy) can be continued on the phone.";
 "%@ conversation, read-only on your phone" = "%@ conversation, read-only on your phone";
 "Read-only · %lld" = "Read-only · %lld";
+"Codex, Claude Code and Antigravity" = "Codex, Claude Code and Antigravity";
+"Switch between coding agents in one app" = "Switch between coding agents in one app";

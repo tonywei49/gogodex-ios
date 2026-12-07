@@ -1,10 +1,18 @@
 // FILE: OnboardingStepPage.swift
-// Purpose: Single setup step page with icon, description, and command card.
+// Purpose: Single setup step page with icon, description, and command card(s).
 // Layer: View
-// Exports: OnboardingStepPage
+// Exports: OnboardingStepPage, OnboardingLabeledCommand
 // Depends on: SwiftUI, AppFont, OnboardingCommandCard
 
 import SwiftUI
+
+// One of several alternative commands on a step, e.g. the install command of each supported agent.
+struct OnboardingLabeledCommand: Identifiable {
+    let label: String
+    let command: String
+
+    var id: String { command }
+}
 
 struct OnboardingStepPage: View {
     let stepNumber: Int
@@ -13,6 +21,7 @@ struct OnboardingStepPage: View {
     let description: String
     var command: String? = nil
     var commandCaption: String? = nil
+    var labeledCommands: [OnboardingLabeledCommand] = []
 
     private let accentGradient = LinearGradient(
         colors: [Color(.plan).opacity(0.35), Color(.plan).opacity(0.08)],
@@ -94,6 +103,19 @@ struct OnboardingStepPage: View {
                             }
                         }
                     }
+
+                    if !labeledCommands.isEmpty {
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(labeledCommands) { item in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(item.label)
+                                        .font(AppFont.caption(weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.6))
+                                    OnboardingCommandCard(command: item.command)
+                                }
+                            }
+                        }
+                    }
                 }
                 .padding(.horizontal, 28)
 
@@ -105,15 +127,15 @@ struct OnboardingStepPage: View {
 
 // MARK: - Previews
 
-#Preview("Step 1 — Codex CLI") {
+#Preview("Step 1 — Coding agent") {
     ZStack {
         Color.black.ignoresSafeArea()
         OnboardingStepPage(
             stepNumber: 1,
             icon: "terminal",
-            title: "Install Codex CLI",
-            description: "The AI coding agent that lives in your terminal. Gogodex connects to it from your iPhone.",
-            command: "npm install -g @openai/codex@latest"
+            title: "Install a Coding Agent",
+            description: "Gogodex works with Codex, Claude Code and the Antigravity CLI. Install at least one on your computer.",
+            labeledCommands: OnboardingView.agentInstallCommands
         )
     }
     .preferredColorScheme(.dark)

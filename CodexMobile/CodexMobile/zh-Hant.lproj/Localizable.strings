@@ -27,7 +27,7 @@
 "Context window" = "上下文視窗";
 "Continue" = "繼續";
 "Continue Anyway" = "仍要繼續";
-"Control Codex from your iPhone." = "用 iPhone 控制 Codex。";
+"Control Codex, Claude Code and Antigravity from your iPhone." = "用 iPhone 控制 Codex、Claude Code 和 Antigravity。";
 "Copied" = "已複製";
 "Copy Command" = "複製指令";
 "Denied" = "已拒絕";
@@ -61,8 +61,8 @@
 "Japanese" = "日文";
 "I Updated It" = "我已更新";
 "Info" = "資訊";
-"Install Codex CLI" = "安裝 Codex CLI";
-"Install Codex CLI First" = "請先安裝 Codex CLI";
+"Install a Coding Agent" = "安裝一種 Coding Agent";
+"Install a Coding Agent First" = "請先安裝一種 Coding Agent";
 "Install the Bridge" = "安裝 Bridge";
 "Install the latest Gogodex build on this iPhone." = "在這台 iPhone 上安裝最新的 Gogodex 版本。";
 "Installed" = "已安裝";
@@ -174,7 +174,7 @@
 "View Pro" = "查看 Pro";
 "Voice mode" = "語音模式";
 "Voice mode with speech-to-text" = "語音模式與語音轉文字";
-"Talk to Codex with speech-to-text" = "用語音轉文字和 Codex 對話";
+"Talk to your agent with speech-to-text" = "用語音轉文字和 agent 對話";
 "Wake Screen" = "喚醒螢幕";
 "Waking Screen..." = "正在喚醒螢幕...";
 "We couldn't load the available plans yet. Try again in a moment." = "暫時無法載入可用方案，請稍後再試。";
@@ -201,8 +201,8 @@
 "Edit computer name" = "編輯電腦名稱";
 "Gogodex" = "Gogodex";
 "Gogodex can keep your Mac awake with macOS caffeinate while the bridge is running, but it starts disabled by default. You can enable it later in Settings if you want." = "Gogodex 可以在 bridge 執行時用 macOS caffeinate 讓 Mac 保持喚醒，但預設是關閉的。你之後可以在設定中開啟。";
-"Copy and paste the Codex install command on your computer before moving on. Gogodex will not work until Codex CLI is installed and available in your PATH." = "繼續前，請先在電腦上貼上並執行 Codex 安裝指令。Codex CLI 安裝完成並可在 PATH 中使用前，Gogodex 無法正常工作。";
-"The AI coding agent that lives in your terminal. Gogodex connects to it from your iPhone." = "Codex 是在終端機裡運行的 AI coding agent。Gogodex 會用 iPhone 連到它。";
+"Run one of the install commands on your computer before moving on. Gogodex needs Codex, Claude Code or the Antigravity CLI installed on it." = "繼續前，請先在電腦上執行其中一個安裝指令。Gogodex 需要電腦上裝有 Codex、Claude Code 或 Antigravity CLI。";
+"Gogodex works with Codex, Claude Code and the Antigravity CLI. Install at least one on your computer." = "Gogodex 支援 Codex、Claude Code 和 Antigravity CLI，請在電腦上至少安裝一種。";
 "Gogodex connects to Codex running on your computer. Buying Pro unlocks the app, but you still need Codex already logged in on that computer." = "Gogodex 會連到你電腦上執行的 Codex。購買 Pro 會解鎖 App，但電腦上的 Codex 仍需要已登入。";
 "Gogodex couldn’t confirm your Pro access yet. Check your connection, retry, or restore your App Store purchases." = "Gogodex 目前還無法確認你的 Pro 權限。請檢查連線、重試，或恢復 App Store 購買。";
 "Gogodex is thinking" = "Gogodex 正在思考";
@@ -277,3 +277,5 @@
 "Google doesn't let other apps open Antigravity desktop chats yet, so the phone only sees the title. Chats started with the Antigravity CLI (agy) can be continued on the phone." = "Google 目前不開放其他 App 開啟 Antigravity 桌面 App 的對話，所以手機只看得到標題。用 Antigravity CLI（agy）開的對話可以在手機上繼續。";
 "%@ conversation, read-only on your phone" = "%@ 對話，手機上唯讀";
 "Read-only · %lld" = "唯讀 · %lld";
+"Codex, Claude Code and Antigravity" = "Codex、Claude Code 和 Antigravity";
+"Switch between coding agents in one app" = "在同一個 App 裡切換不同的 coding agent";

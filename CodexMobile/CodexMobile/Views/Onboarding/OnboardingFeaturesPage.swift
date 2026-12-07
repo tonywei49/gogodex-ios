@@ -26,10 +26,10 @@ struct OnboardingFeaturesPage: View {
 
                 VStack(spacing: 16) {
                     featureRow(
-                        icon: "hare.fill",
+                        icon: "square.stack.3d.up.fill",
                         color: .yellow,
-                        title: "Fast mode",
-                        subtitle: "Lower-latency turns for quick interactions"
+                        title: "Codex, Claude Code and Antigravity",
+                        subtitle: "Switch between coding agents in one app"
                     )
                     featureRow(
                         icon: "arrow.triangle.branch",
@@ -47,7 +47,7 @@ struct OnboardingFeaturesPage: View {
                         icon: "waveform",
                         color: .purple,
                         title: "Voice mode",
-                        subtitle: "Talk to Codex with speech-to-text"
+                        subtitle: "Talk to your agent with speech-to-text"
                     )
                     featureRow(
                         icon: "point.3.connected.trianglepath.dotted",

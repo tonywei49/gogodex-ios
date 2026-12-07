@@ -5,9 +5,9 @@
 
 ## 一句话说明
 
-Gogodex 是一个 iPhone 端的 Codex companion app，用来连接你自己的 Mac，让你在手机上查看和控制 Mac 上运行的 Codex 工作流。
+Gogodex 是一个 iPhone 端的 coding agent companion app，连接你自己的 Mac，让你在手机上查看和控制 Mac 上运行的 Codex、Claude Code 和 Antigravity CLI。
 
-Gogodex 不是 OpenAI 官方 App，也不是 Codex 的官方移动客户端。用户需要自己拥有并运行可用的 Codex 环境。
+Gogodex 不是 OpenAI、Anthropic 或 Google 的官方 App。用户需要自己拥有并运行至少一种可用的 agent 环境。
 
 ## TestFlight 测试说明
 
@@ -41,9 +41,9 @@ Gogodex 不是 OpenAI 官方 App，也不是 Codex 的官方移动客户端。�
 
 ## App Review Notes 草稿
 
-Gogodex is an iOS companion app for controlling a Codex runtime running on the user's own Mac.
+Gogodex is an iOS companion app for controlling coding agents (Codex, Claude Code or the Antigravity CLI) running on the user's own Mac.
 
-The app is not an official OpenAI app and is not affiliated with or endorsed by OpenAI. It requires the tester to run a paired Mac bridge / Codex runtime. The iOS app connects to that Mac through a QR-code pairing flow and an encrypted session. A relay service may be used only as a transport layer so the phone can reach the paired Mac.
+The app is not an official OpenAI, Anthropic or Google app and is not affiliated with or endorsed by them. It requires the tester to run a paired Mac bridge / Codex runtime. The iOS app connects to that Mac through a QR-code pairing flow and an encrypted session. A relay service may be used only as a transport layer so the phone can reach the paired Mac.
 
 Core review flow:
 
@@ -63,32 +63,19 @@ The iPhone app does not promise real-time two-way mirroring with the Codex Deskt
 
 ## App Store 描述草稿
 
-Gogodex lets you control your Mac-based Codex workflow from your iPhone.
+Gogodex turns your iPhone into a remote for the coding agents on your Mac. It works with Codex, Claude Code and the Antigravity CLI. The agents run on your own computer; your phone sends prompts and shows their work as it happens.
 
-Pair your phone with your Mac, send prompts from your iPhone, and watch Codex responses stream back while the actual coding runtime stays on your computer.
+- Codex, Claude Code and Antigravity in one app, with a choice of agent and model per chat
+- Continue conversations you started on your Mac
+- Replies, reasoning and tool calls stream in live; stop a turn any time
+- Approve commands and file changes from your phone
+- Git from your phone: commit, push, pull, switch branches
+- Attach photos and screenshots; talk to your agent with speech-to-text
+- End-to-end encrypted: the relay never sees your prompts or code
 
-Key features:
+Getting started: install one of the agents and the Gogodex bridge (npm install -g gogodex) on your Mac, run gogodex up, and scan the QR code.
 
-- Secure QR-code pairing with your Mac.
-- Send prompts to your Mac-based Codex runtime.
-- View streaming responses on iPhone.
-- Continue working from your phone when you are away from the keyboard.
-- Use photo attachments and voice input when available.
-- Review Codex actions and permission prompts from your mobile device.
-- Reconnect to a trusted Mac after pairing.
-
-Gogodex is built for users who already use Codex on their own machine and want a mobile control surface. It does not run Codex for you in the cloud.
-
-Requirements:
-
-- A Mac with a working Codex setup.
-- Gogodex bridge running on the Mac.
-- Network access between iPhone, relay, and Mac.
-- A TestFlight build of the Gogodex iOS app.
-
-Disclosure:
-
-Gogodex is an independent companion app. It is not made by, endorsed by, or affiliated with OpenAI. OpenAI, Codex, and related marks belong to their respective owners.
+Gogodex is an independent app, not made by or affiliated with OpenAI, Anthropic or Google. You need your own Codex, Claude Code or Antigravity access. OpenAI, Codex, Anthropic, Claude, Google and Antigravity are trademarks of their respective owners.
 
 ## App Store Connect 可复制字段
 
@@ -98,43 +85,42 @@ Gogodex
 
 ### Subtitle
 
-Mobile companion for Codex
+Your Mac's coding agents, on iPhone
 
 ### Promotional Text
 
-Control your Mac-based Codex workflow from your iPhone with secure pairing, streaming responses, and trusted reconnect.
+Run Codex, Claude Code and the Antigravity CLI on your Mac, and keep working from your iPhone. Send prompts, watch replies stream in and review changes, all end-to-end encrypted.
 
 ### Description
 
-Gogodex lets you control your Mac-based Codex workflow from your iPhone.
+Gogodex turns your iPhone into a remote for the coding agents on your Mac. It works with Codex, Claude Code and the Antigravity CLI. The agents run on your own computer; your phone sends prompts and shows their work as it happens.
 
-Pair your phone with your Mac, send prompts from your iPhone, and watch Codex responses stream back while the actual coding runtime stays on your computer.
+- Codex, Claude Code and Antigravity in one app, with a choice of agent and model per chat
+- Continue conversations you started on your Mac
+- Replies, reasoning and tool calls stream in live; stop a turn any time
+- Approve commands and file changes from your phone
+- Git from your phone: commit, push, pull, switch branches
+- Attach photos and screenshots; talk to your agent with speech-to-text
+- End-to-end encrypted: the relay never sees your prompts or code
 
-Key features:
+Getting started: install one of the agents and the Gogodex bridge (npm install -g gogodex) on your Mac, run gogodex up, and scan the QR code.
 
-- Secure QR-code pairing with your Mac
-- Send prompts to your Mac-based Codex runtime
-- View streaming responses on iPhone
-- Continue working from your phone when you are away from the keyboard
-- Use photo attachments and voice input when available
-- Review Codex actions and permission prompts from your mobile device
-- Reconnect to a trusted Mac after pairing
+Gogodex is an independent app, not made by or affiliated with OpenAI, Anthropic or Google. You need your own Codex, Claude Code or Antigravity access. OpenAI, Codex, Anthropic, Claude, Google and Antigravity are trademarks of their respective owners.
 
-Gogodex is built for users who already use Codex on their own machine and want a mobile control surface. It does not run Codex for you in the cloud.
+### What's New (2.0.0)
 
-Requirements:
-
-- A Mac with a working Codex setup
-- Gogodex bridge running on the Mac
-- Network access between iPhone, relay, and Mac
-
-Disclosure:
-
-Gogodex is an independent companion app. It is not made by, endorsed by, or affiliated with OpenAI. OpenAI, Codex, and related marks belong to their respective owners.
+- Claude Code and the Antigravity CLI join Codex: continue their conversations from your iPhone
+- Large conversations open from their latest turns
+- Antigravity desktop chats get their own read-only section
+- A tip explains how phone messages reach the agent on your Mac
+- Images in Claude conversations show as thumbnails
+- Setup lists install commands for all three agents
 
 ### Keywords
 
-codex,ai,coding,developer,git,terminal,mac,workflow,assistant,remote
+coding agent,AI,terminal,CLI,remote,developer,Mac,git,programming,assistant
+
+关键词不放 Codex / Claude / Antigravity：第三方商标放进关键词容易被审核退回；描述中的说明性提及（works with）可以保留。
 
 ### Support URL
 
@@ -160,9 +146,9 @@ https://codex.gotradetalk.com/support
 
 ### App Review Notes
 
-Gogodex is an iOS companion app for controlling a Codex runtime running on the user's own Mac.
+Gogodex is an iOS companion app for controlling coding agents (Codex, Claude Code or the Antigravity CLI) running on the user's own Mac.
 
-The app is not an official OpenAI app and is not affiliated with or endorsed by OpenAI. It requires the tester to run a paired Mac bridge / Codex runtime. The iOS app connects to that Mac through a QR-code pairing flow and an encrypted session. A relay service may be used only as a transport layer so the phone can reach the paired Mac.
+The app is not an official OpenAI, Anthropic or Google app and is not affiliated with or endorsed by them. It requires the tester to run a paired Mac bridge / Codex runtime. The iOS app connects to that Mac through a QR-code pairing flow and an encrypted session. A relay service may be used only as a transport layer so the phone can reach the paired Mac.
 
 Core review flow:
 

@@ -27,7 +27,7 @@
 "Context window" = "Ventana de contexto";
 "Continue" = "Continuar";
 "Continue Anyway" = "Continuar de todos modos";
-"Control Codex from your iPhone." = "Controla Codex desde tu iPhone.";
+"Control Codex, Claude Code and Antigravity from your iPhone." = "Controla Codex, Claude Code y Antigravity desde tu iPhone.";
 "Copied" = "Copiado";
 "Copy Command" = "Copiar comando";
 "Denied" = "Denegado";
@@ -61,8 +61,8 @@
 "Japanese" = "Japonés";
 "I Updated It" = "Ya lo actualicé";
 "Info" = "Información";
-"Install Codex CLI" = "Instalar Codex CLI";
-"Install Codex CLI First" = "Instala Codex CLI primero";
+"Install a Coding Agent" = "Instala un agente de código";
+"Install a Coding Agent First" = "Primero instala un agente de código";
 "Install the Bridge" = "Instalar el bridge";
 "Install the latest Gogodex build on this iPhone." = "Instala la versión más reciente de Gogodex en este iPhone.";
 "Installed" = "Instalado";
@@ -174,7 +174,7 @@
 "View Pro" = "Ver Pro";
 "Voice mode" = "Modo de voz";
 "Voice mode with speech-to-text" = "Modo de voz con speech-to-text";
-"Talk to Codex with speech-to-text" = "Habla con Codex usando speech-to-text";
+"Talk to your agent with speech-to-text" = "Habla con tu agente mediante voz a texto";
 "Wake Screen" = "Activar pantalla";
 "Waking Screen..." = "Activando pantalla...";
 "We couldn't load the available plans yet. Try again in a moment." = "Aún no pudimos cargar los planes disponibles. Inténtalo de nuevo en un momento.";
@@ -201,8 +201,8 @@
 "Edit computer name" = "Editar nombre de la computadora";
 "Gogodex" = "Gogodex";
 "Gogodex can keep your Mac awake with macOS caffeinate while the bridge is running, but it starts disabled by default. You can enable it later in Settings if you want." = "Gogodex puede mantener tu Mac despierto con macOS caffeinate mientras el bridge se ejecuta, pero empieza desactivado de forma predeterminada. Puedes activarlo más tarde en Configuración si quieres.";
-"Copy and paste the Codex install command on your computer before moving on. Gogodex will not work until Codex CLI is installed and available in your PATH." = "Copia y pega el comando de instalación de Codex en tu computadora antes de continuar. Gogodex no funcionará hasta que Codex CLI esté instalado y disponible en tu PATH.";
-"The AI coding agent that lives in your terminal. Gogodex connects to it from your iPhone." = "El agente de programación AI que vive en tu terminal. Gogodex se conecta a él desde tu iPhone.";
+"Run one of the install commands on your computer before moving on. Gogodex needs Codex, Claude Code or the Antigravity CLI installed on it." = "Antes de continuar, ejecuta uno de los comandos de instalación en tu ordenador. Gogodex necesita Codex, Claude Code o la CLI de Antigravity instalados.";
+"Gogodex works with Codex, Claude Code and the Antigravity CLI. Install at least one on your computer." = "Gogodex funciona con Codex, Claude Code y la CLI de Antigravity. Instala al menos uno en tu ordenador.";
 "Gogodex connects to Codex running on your computer. Buying Pro unlocks the app, but you still need Codex already logged in on that computer." = "Gogodex se conecta a Codex ejecutándose en tu computadora. Comprar Pro desbloquea la app, pero aún necesitas que Codex ya tenga sesión iniciada en esa computadora.";
 "Gogodex couldn’t confirm your Pro access yet. Check your connection, retry, or restore your App Store purchases." = "Gogodex aún no pudo confirmar tu acceso Pro. Revisa tu conexión, reintenta o restaura tus compras de App Store.";
 "Gogodex is thinking" = "Gogodex está pensando";
@@ -277,3 +277,5 @@
 "Google doesn't let other apps open Antigravity desktop chats yet, so the phone only sees the title. Chats started with the Antigravity CLI (agy) can be continued on the phone." = "Google todavía no permite que otras apps abran los chats de Antigravity de escritorio, así que el teléfono solo ve el título. Los chats iniciados con la CLI de Antigravity (agy) se pueden continuar en el teléfono.";
 "%@ conversation, read-only on your phone" = "Conversación de %@, de solo lectura en el teléfono";
 "Read-only · %lld" = "Solo lectura · %lld";
+"Codex, Claude Code and Antigravity" = "Codex, Claude Code y Antigravity";
+"Switch between coding agents in one app" = "Cambia entre agentes de código en una sola app";
