@@ -258,3 +258,13 @@
 "Plugins" = "插件";
 "Read-only view of tools reported by the connected Codex runtime." = "只讀顯示目前連線的 Codex runtime 回報的工具。";
 "Skills" = "技能";
+
+/* Agent sync notice */
+"Seeing phone messages on your Mac" = "在 Mac 上看到手機的訊息";
+"Claude on the Mac doesn't refresh an open conversation. Open it again there to see what you sent from the phone." = "Mac 上的 Claude 不會自動刷新已開啟的對話，要在 Mac 上重新打開這個對話，才看得到手機傳的內容。";
+"A `claude` you started yourself in Terminal won't pick it up either. Quit it, then reopen the conversation:" = "在終端機自己開的 `claude` 也不會自動接上。請先關掉，再用下面的指令重新打開：";
+"An `agy` already open in Terminal doesn't see what you sent from the phone, and its next answer won't know about it. Quit it, then reopen the conversation:" = "終端機裡已經開著的 `agy` 看不到手機傳的內容，接下來的回答也不會知道這段。請先關掉，再用下面的指令重新打開：";
+"Nothing is lost or split: both sides stay in the same conversation." = "內容不會遺失或分岔，兩邊的訊息都在同一個對話裡。";
+"How phone messages reach %@ on your Mac" = "手機訊息如何同步到 Mac 上的 %@";
+"Command copied" = "已複製指令";
+"Copy command: %@" = "複製指令：%@";

@@ -258,3 +258,13 @@
 "Plugins" = "プラグイン";
 "Read-only view of tools reported by the connected Codex runtime." = "接続中の Codex ランタイムが報告したツールの読み取り専用ビューです。";
 "Skills" = "スキル";
+
+/* Agent sync notice */
+"Seeing phone messages on your Mac" = "Mac でスマートフォンのメッセージを見るには";
+"Claude on the Mac doesn't refresh an open conversation. Open it again there to see what you sent from the phone." = "Mac の Claude は開いている会話を自動で更新しません。スマートフォンから送った内容を見るには、Mac でこの会話を開き直してください。";
+"A `claude` you started yourself in Terminal won't pick it up either. Quit it, then reopen the conversation:" = "ターミナルで自分で起動した `claude` にも反映されません。終了してから、次のコマンドで会話を開き直してください:";
+"An `agy` already open in Terminal doesn't see what you sent from the phone, and its next answer won't know about it. Quit it, then reopen the conversation:" = "ターミナルで開いたままの `agy` には、スマートフォンから送った内容が見えず、次の回答にも反映されません。終了してから、次のコマンドで会話を開き直してください:";
+"Nothing is lost or split: both sides stay in the same conversation." = "内容が失われたり分岐したりすることはありません。どちらのメッセージも同じ会話に残ります。";
+"How phone messages reach %@ on your Mac" = "スマートフォンのメッセージを Mac の %@ に反映する方法";
+"Command copied" = "コマンドをコピーしました";
+"Copy command: %@" = "コマンドをコピー: %@";

@@ -258,3 +258,13 @@
 "Plugins" = "Plugins";
 "Read-only view of tools reported by the connected Codex runtime." = "Vista de solo lectura de las herramientas reportadas por el runtime de Codex conectado.";
 "Skills" = "Skills";
+
+/* Agent sync notice */
+"Seeing phone messages on your Mac" = "Ver en el Mac los mensajes del teléfono";
+"Claude on the Mac doesn't refresh an open conversation. Open it again there to see what you sent from the phone." = "Claude en el Mac no actualiza una conversación abierta. Ábrela de nuevo allí para ver lo que enviaste desde el teléfono.";
+"A `claude` you started yourself in Terminal won't pick it up either. Quit it, then reopen the conversation:" = "Un `claude` que abriste tú en Terminal tampoco lo recibe. Ciérralo y vuelve a abrir la conversación:";
+"An `agy` already open in Terminal doesn't see what you sent from the phone, and its next answer won't know about it. Quit it, then reopen the conversation:" = "Un `agy` ya abierto en Terminal no ve lo que enviaste desde el teléfono, y su próxima respuesta no lo tendrá en cuenta. Ciérralo y vuelve a abrir la conversación:";
+"Nothing is lost or split: both sides stay in the same conversation." = "No se pierde ni se divide nada: los dos lados siguen en la misma conversación.";
+"How phone messages reach %@ on your Mac" = "Cómo llegan los mensajes del teléfono a %@ en tu Mac";
+"Command copied" = "Comando copiado";
+"Copy command: %@" = "Copiar comando: %@";

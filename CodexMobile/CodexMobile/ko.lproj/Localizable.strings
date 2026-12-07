@@ -258,3 +258,13 @@
 "Plugins" = "플러그인";
 "Read-only view of tools reported by the connected Codex runtime." = "연결된 Codex 런타임이 보고한 도구의 읽기 전용 보기입니다.";
 "Skills" = "스킬";
+
+/* Agent sync notice */
+"Seeing phone messages on your Mac" = "Mac에서 휴대폰 메시지 보기";
+"Claude on the Mac doesn't refresh an open conversation. Open it again there to see what you sent from the phone." = "Mac의 Claude는 열려 있는 대화를 자동으로 새로 고치지 않습니다. 휴대폰에서 보낸 내용을 보려면 Mac에서 이 대화를 다시 여세요.";
+"A `claude` you started yourself in Terminal won't pick it up either. Quit it, then reopen the conversation:" = "터미널에서 직접 실행한 `claude`에도 반영되지 않습니다. 종료한 뒤 아래 명령으로 대화를 다시 여세요:";
+"An `agy` already open in Terminal doesn't see what you sent from the phone, and its next answer won't know about it. Quit it, then reopen the conversation:" = "터미널에 이미 열려 있는 `agy`는 휴대폰에서 보낸 내용을 보지 못하고, 다음 답변에도 반영하지 못합니다. 종료한 뒤 아래 명령으로 대화를 다시 여세요:";
+"Nothing is lost or split: both sides stay in the same conversation." = "내용이 사라지거나 갈라지지 않습니다. 양쪽 메시지가 모두 같은 대화에 남습니다.";
+"How phone messages reach %@ on your Mac" = "휴대폰 메시지를 Mac의 %@에 반영하는 방법";
+"Command copied" = "명령을 복사했습니다";
+"Copy command: %@" = "명령 복사: %@";

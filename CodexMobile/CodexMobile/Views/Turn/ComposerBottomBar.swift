@@ -418,8 +418,13 @@ private struct ComposerRuntimeMenuControl: View, Equatable {
         }
     }
 
-    // The currently selected model is pinned alongside headline models.
+    // The currently selected model is pinned alongside headline models. A short list with no
+    // headline model (Claude, Antigravity) is shown whole, so every model is one tap away.
     private var featuredModelOptions: [CodexModelOption] {
+        if !orderedModelOptions.contains(where: Self.matchesFeaturedIdentifier) {
+            return orderedModelOptions
+        }
+
         var seenIDs = Set<String>()
         var result: [CodexModelOption] = []
 

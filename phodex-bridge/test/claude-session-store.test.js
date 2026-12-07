@@ -161,6 +161,20 @@ test("shows a message steered into a turn inside that turn", () => {
   assert.equal(turns[0].items[2].content[0].text, "and lint");
 });
 
+test("returns a prompt's images as images, not as [image] text", () => {
+  const image = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "QUJD" } };
+  const turns = buildTurns([
+    userRecord("u1", [image, image, { type: "text", text: "Why is this red?" }]),
+    assistantRecord("a1", { type: "text", text: "It is an error." }),
+  ]);
+
+  assert.deepEqual(turns[0].items[0].content, [
+    { type: "text", text: "Why is this red?" },
+    { type: "image", url: "data:image/jpeg;base64,QUJD" },
+    { type: "image", url: "data:image/jpeg;base64,QUJD" },
+  ]);
+});
+
 test("does not show a stop marker as a prompt", () => {
   const turns = buildTurns([
     userRecord("u1", "Count to 300"),

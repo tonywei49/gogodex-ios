@@ -81,7 +81,8 @@ function cleanCommandText(text) {
 }
 
 // Returns the prompt text of a real user turn, or "" for tool results, meta and command output.
-function readUserPromptText(record) {
+// Images read as "[image]" unless `imagePlaceholders` is false (the turn carries them as images).
+function readUserPromptText(record, { imagePlaceholders = true } = {}) {
   if (record?.type !== "user" || record.isMeta || record.isSidechain || record.isCompactSummary
     || record.isVisibleInTranscriptOnly) {
     return "";
@@ -98,7 +99,7 @@ function readUserPromptText(record) {
     for (const block of content) {
       if (block?.type === "text" && typeof block.text === "string") {
         parts.push(block.text);
-      } else if (block?.type === "image") {
+      } else if (block?.type === "image" && imagePlaceholders) {
         parts.push("[image]");
       }
     }
@@ -110,6 +111,25 @@ function readUserPromptText(record) {
     return "";
   }
   return cleanCommandText(text).trim();
+}
+
+// The prompt's images as the phone's history shape ({ type: "image", url: data URL }), so the
+// phone shows them as thumbnails and matches the row it sent itself.
+function readUserPromptImages(record) {
+  const content = record?.message?.content;
+  if (!Array.isArray(content)) {
+    return [];
+  }
+  const images = [];
+  for (const block of content) {
+    const source = block?.type === "image" ? block.source : null;
+    if (source?.type === "base64" && typeof source.data === "string" && typeof source.media_type === "string") {
+      images.push({ type: "image", url: `data:${source.media_type};base64,${source.data}` });
+    } else if (source?.type === "url" && typeof source.url === "string") {
+      images.push({ type: "image", url: source.url });
+    }
+  }
+  return images;
 }
 
 function describeToolUse(name, input = {}) {
@@ -219,10 +239,12 @@ function createTurnBuilder() {
       }
       currentTurn = null;
       const turn = ensureTurn(record);
+      const images = readUserPromptImages(record);
+      const text = images.length > 0 ? readUserPromptText(record, { imagePlaceholders: false }) : prompt;
       lastItem = {
         type: "userMessage",
         id: record.uuid || `${turn.id}-user`,
-        content: [{ type: "text", text: prompt }],
+        content: [...(text ? [{ type: "text", text }] : []), ...images],
         createdAt: toUnixSeconds(record.timestamp),
       };
       turn.items.push(lastItem);

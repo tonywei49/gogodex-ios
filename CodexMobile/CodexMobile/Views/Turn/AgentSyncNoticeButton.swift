@@ -4,19 +4,15 @@
 //          gives the command that reopens it in Terminal.
 // Layer: View Component
 // Exports: AgentSyncNotice, AgentSyncNoticeButton
-// Depends on: SwiftUI, UIKit, CodexThread, HapticFeedback, AppFont
+// Depends on: SwiftUI, UIKit, CodexThread, HapticFeedback, AppFont, Localizable.strings
 
 import SwiftUI
 import UIKit
 
 struct AgentSyncNotice: Equatable {
-    struct Point: Equatable {
-        let english: String
-        let chinese: String
-    }
-
     let agentName: String
-    let points: [Point]
+    // Localization keys (English text); each is shown in the app's language.
+    let points: [String]
     // Reopens the conversation in Terminal so it picks up the phone's messages.
     let resumeCommand: String?
 
@@ -25,14 +21,8 @@ struct AgentSyncNotice: Equatable {
         if thread.isClaudeSession, !thread.isReadOnlyClaudeSession {
             agentName = "Claude Code"
             points = [
-                Point(
-                    english: "Claude on the Mac doesn't refresh an open conversation. Open it again there to see what you sent from the phone.",
-                    chinese: "Mac 上的 Claude 不會自動刷新已開啟的對話，要重新打開這個對話才看得到手機上的內容。"
-                ),
-                Point(
-                    english: "A `claude` you started yourself in Terminal won't pick it up either. Quit it, then reopen the conversation:",
-                    chinese: "在終端機自己開的 `claude` 也不會自動接上，請先關掉，再用下面的指令重新打開："
-                ),
+                "Claude on the Mac doesn't refresh an open conversation. Open it again there to see what you sent from the phone.",
+                "A `claude` you started yourself in Terminal won't pick it up either. Quit it, then reopen the conversation:",
             ]
             resumeCommand = thread.claudeSessionId.map { sessionId in
                 let resume = "claude --resume \(sessionId)"
@@ -42,14 +32,8 @@ struct AgentSyncNotice: Equatable {
         } else if thread.isAntigravitySession, !thread.isAntigravityDesktopSession {
             agentName = "Antigravity"
             points = [
-                Point(
-                    english: "An `agy` already open in Terminal doesn't see what you sent from the phone, and its next answer won't know about it. Quit it, then reopen the conversation:",
-                    chinese: "終端機裡已經開著的 `agy` 看不到、也不知道手機上的內容，它接下來的回答會漏掉這段。請先關掉，再用下面的指令重新打開："
-                ),
-                Point(
-                    english: "Nothing is lost or split: both sides stay in the same conversation.",
-                    chinese: "內容不會遺失或分岔，兩邊的訊息都在同一個對話裡。"
-                ),
+                "An `agy` already open in Terminal doesn't see what you sent from the phone, and its next answer won't know about it. Quit it, then reopen the conversation:",
+                "Nothing is lost or split: both sides stay in the same conversation.",
             ]
             resumeCommand = thread.antigravitySessionId.map { "agy -r \($0)" }
         } else {
@@ -75,6 +59,7 @@ struct AgentSyncNoticeButton: View {
         } label: {
             Image(systemName: "exclamationmark.circle")
                 .font(AppFont.system(size: 15, weight: .medium))
+                .foregroundStyle(.orange)
         }
         .accessibilityLabel("How phone messages reach \(notice.agentName) on your Mac")
         .popover(isPresented: $isShowingPopover) {
@@ -91,12 +76,9 @@ struct AgentSyncNoticeButton: View {
 
             ForEach(Array(notice.points.enumerated()), id: \.offset) { index, point in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(LocalizedStringKey(point.english))
+                    Text(LocalizedStringKey(point))
                         .font(AppFont.subheadline())
                         .foregroundStyle(.primary)
-                    Text(LocalizedStringKey(point.chinese))
-                        .font(AppFont.caption())
-                        .foregroundStyle(.secondary)
 
                     // The command follows the point that asks for it (the first one that ends in ":").
                     if index == commandPointIndex, let command = notice.resumeCommand {
@@ -113,7 +95,7 @@ struct AgentSyncNoticeButton: View {
     }
 
     private var commandPointIndex: Int? {
-        notice.points.firstIndex { $0.english.hasSuffix(":") }
+        notice.points.firstIndex { $0.hasSuffix(":") }
     }
 
     private func commandRow(_ command: String) -> some View {
@@ -137,6 +119,6 @@ struct AgentSyncNoticeButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(didCopyCommand ? "Command copied" : "Copy command: \(command)")
+        .accessibilityLabel(didCopyCommand ? Text("Command copied") : Text("Copy command: \(command)"))
     }
 }
