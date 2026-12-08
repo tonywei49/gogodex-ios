@@ -42,7 +42,7 @@ If you scan the pairing QR with a generic camera or QR reader before installing 
 
 ```
 ┌──────────────┐       Paired session   ┌───────────────┐       stdin/stdout       ┌─────────────┐
-│  Remodex iOS │ ◄────────────────────► │ remodex (Mac) │ ◄──────────────────────► │ codex       │
+│  Gogodex iOS │ ◄────────────────────► │ gogodex (Mac) │ ◄──────────────────────► │ codex       │
 │  app         │    WebSocket bridge    │ bridge        │    JSON-RPC              │ app-server  │
 └──────────────┘                        └───────────────┘                          └─────────────┘
                                                │                                         │
@@ -54,9 +54,9 @@ If you scan the pairing QR with a generic camera or QR reader before installing 
                                         └─────────────┘                           └─────────────┘
 ```
 
-1. Run `remodex up` on your Mac
-2. On macOS, Remodex installs/starts a lightweight background bridge service and prints a QR for first-time pairing or recovery
-3. Scan the QR once with the Remodex iOS app to trust that Mac
+1. Run `gogodex up` on your Mac
+2. On macOS, Gogodex installs/starts a lightweight background bridge service and prints a QR for first-time pairing or recovery
+3. Scan the QR once with the Gogodex iOS app to trust that Mac
 4. After the first handshake, the iPhone can resolve the Mac's live session through the configured relay and reconnect automatically
 5. Your phone sends instructions to Codex through the bridge and receives responses in real-time
 6. The bridge handles git operations and local session persistence on your Mac
@@ -67,7 +67,7 @@ If you scan the pairing QR with a generic camera or QR reader before installing 
 This repo contains the local bridge, the iOS app target, and their tests:
 
 ```
-├── phodex-bridge/                # Node.js bridge package used by `remodex`
+├── phodex-bridge/                # Node.js bridge package used by `gogodex`
 │   ├── bin/                      # CLI entrypoints
 │   └── src/                      # Bridge runtime, git/workspace handlers, refresh helpers
 ├── CodexMobile/                  # Xcode project root
@@ -166,7 +166,7 @@ For a full public self-hosting walkthrough, see [`Docs/self-hosting.md`](Docs/se
 If you want the npm bridge to point at your own setup instead of the package default, override `REMODEX_RELAY` explicitly:
 
 ```sh
-REMODEX_RELAY="ws://localhost:9000/relay" remodex up
+REMODEX_RELAY="ws://localhost:9000/relay" gogodex up
 ```
 
 For self-hosted iPhone usage, prefer a relay URL reachable over Tailscale or another stable private network. Treat plain local `ws://192.168.x.x` pairing as best-effort rather than the recommended production path on iOS.
@@ -184,33 +184,33 @@ If that relay is fronting a Mac bridge, the macOS daemon can keep the bridge ali
 Reverse-proxy subpaths work too, so a hosted relay behind Traefik can live under the same domain as other APIs:
 
 ```sh
-REMODEX_RELAY="wss://api.example.com/remodex/relay" remodex up
+REMODEX_RELAY="wss://api.example.com/gogodex/relay" gogodex up
 ```
 
 In that setup, the public endpoints can look like this:
 
-- `wss://api.example.com/remodex/relay`
-- `https://api.example.com/remodex/v1/push/session/register-device`
-- `https://api.example.com/remodex/v1/push/session/notify-completion`
+- `wss://api.example.com/gogodex/relay`
+- `https://api.example.com/gogodex/v1/push/session/register-device`
+- `https://api.example.com/gogodex/v1/push/session/notify-completion`
 
-Have the proxy strip `/remodex` before forwarding so the relay still receives `/relay/...` and `/v1/push/...`.
+Have the proxy strip `/gogodex` before forwarding so the relay still receives `/relay/...` and `/v1/push/...`.
 
 If you point `REMODEX_RELAY` at your own self-hosted relay, managed push stays off unless you also set `REMODEX_PUSH_SERVICE_URL` on the bridge and explicitly enable push on the relay.
 
 ## Commands
 
-### `remodex up`
+### `gogodex up`
 
-Starts Remodex.
+Starts Gogodex.
 
-On macOS, `remodex up` is the friendly entrypoint for the background bridge service:
+On macOS, `gogodex up` is the friendly entrypoint for the background bridge service:
 
 - Writes the daemon config used by the `launchd` service
 - Starts or restarts the background bridge service
 - Waits for a pairing payload and prints a QR for first-time trust or recovery
 - Keeps the bridge alive even if you close the terminal later
 
-On non-macOS platforms, `remodex up` runs the bridge in the foreground.
+On non-macOS platforms, `gogodex up` runs the bridge in the foreground.
 
 In both cases the bridge:
 
@@ -220,61 +220,61 @@ In both cases the bridge:
 - Handles git commands from the phone
 - Persists the active thread for later resumption
 
-### `remodex start`
+### `gogodex start`
 
 macOS only. Starts the background bridge service without waiting for or printing a QR in the current terminal.
 If the service is already loaded, this path refreshes it in place.
 
-### `remodex restart`
+### `gogodex restart`
 
 macOS only. Explicitly restarts the background bridge service without waiting for or printing a QR in the current terminal.
 
-### `remodex stop`
+### `gogodex stop`
 
 macOS only. Stops the background bridge service and clears its transient runtime status.
 
-### `remodex status`
+### `gogodex status`
 
 macOS only. Prints the current `launchd` / bridge status, including whether the service is loaded and whether a recent pairing payload exists.
 
-### `remodex run-service`
+### `gogodex run-service`
 
 macOS only. Internal service entrypoint used by `launchd`. You normally do not run this manually.
 
-### `remodex --version`
+### `gogodex --version`
 
-Prints the installed Remodex CLI version.
+Prints the installed Gogodex CLI version.
 
 ```sh
-remodex --version
-# => 1.5.0
+gogodex --version
+# => 1.6.2
 ```
 
-### `remodex reset-pairing`
+### `gogodex reset-pairing`
 
 Clears the saved bridge pairing state so the next trusted connection requires a fresh QR bootstrap again.
-You normally do not need this for corrupted local state anymore: recent Remodex builds auto-repair unreadable pairing files/mirrors on startup.
+You normally do not need this for corrupted local state anymore: recent Gogodex builds auto-repair unreadable pairing files/mirrors on startup.
 
 ```sh
-remodex reset-pairing
-# => [remodex] Cleared the saved pairing state. Run `remodex up` to pair again.
+gogodex reset-pairing
+# => [gogodex] Cleared the saved pairing state. Run `gogodex up` to pair again.
 ```
 
-### `remodex resume`
+### `gogodex resume`
 
 Reopens the last active thread in Codex.app on your Mac.
 
 ```sh
-remodex resume
-# => [remodex] Opened last active thread: abc-123 (phone)
+gogodex resume
+# => [gogodex] Opened last active thread: abc-123 (phone)
 ```
 
-### `remodex watch [threadId]`
+### `gogodex watch [threadId]`
 
 Tails the event log for a thread in real-time.
 
 ```sh
-remodex watch
+gogodex watch
 # => [14:32:01] Phone: "Fix the login bug in auth.ts"
 # => [14:32:05] Codex: "I'll look at auth.ts and fix the login..."
 # => [14:32:18] Task started
@@ -283,7 +283,7 @@ remodex watch
 
 ## Environment Variables
 
-`REMODEX_RELAY` is optional, but the default depends on how you got Remodex:
+`REMODEX_RELAY` is optional, but the default depends on how you got Gogodex:
 
 - public GitHub/source checkouts stay open-source and self-host friendly, so they do not ship with a hosted relay baked in
 - official published packages may include a default relay at publish time
@@ -302,25 +302,25 @@ remodex watch
 
 ```sh
 # Enable desktop refresh explicitly
-REMODEX_REFRESH_ENABLED=true remodex up
+REMODEX_REFRESH_ENABLED=true gogodex up
 
 # Connect to an existing Codex instance
-REMODEX_CODEX_ENDPOINT=ws://localhost:8080 remodex up
+REMODEX_CODEX_ENDPOINT=ws://localhost:8080 gogodex up
 
 # Use a custom self-hosted relay endpoint (`ws://` is unencrypted)
-REMODEX_RELAY="ws://localhost:9000/relay" remodex up
+REMODEX_RELAY="ws://localhost:9000/relay" gogodex up
 
 # Enable managed push only if your self-hosted relay also exposes a configured APNs push service
 REMODEX_RELAY="wss://relay.example/relay" \
 REMODEX_PUSH_SERVICE_URL="https://relay.example" \
-remodex up
+gogodex up
 ```
 
 On the relay/VPS side, keep push disabled until you actually want it. The HTTP push endpoints are off by default and only turn on when you set `REMODEX_ENABLE_PUSH_SERVICE=true`.
 
 ## Pairing and Safety
 
-- Remodex is local-first: Codex, git operations, and workspace actions run on your Mac, while the iPhone acts as a paired remote control.
+- Gogodex is local-first: Codex, git operations, and workspace actions run on your Mac, while the iPhone acts as a paired remote control.
 - On iPhone, the most reliable self-host setup is a Tailscale-reachable relay. Plain LAN pairing over `ws://` on the same Wi-Fi can fail on some iOS devices because local-network routing from the app is not always reliable.
 - The pairing QR carries the connection URL, the session ID, and the bridge identity key used to bootstrap end-to-end encryption. After a successful first scan, the iPhone stores a trusted Mac record in Keychain and the bridge persists its trusted phone identity locally on the Mac.
 - On macOS, the bridge can keep running as a lightweight `launchd` service, so the phone can resolve the Mac's current live relay session and reconnect without scanning a new QR every time.
@@ -334,7 +334,7 @@ On the relay/VPS side, keep push disabled until you actually want it. The HTTP p
 
 ## Security and Privacy
 
-Remodex now uses an authenticated end-to-end encrypted channel between the paired iPhone and the bridge running on your Mac. The transport layer still carries the WebSocket traffic, but it does not get the plaintext contents of prompts, tool calls, Codex responses, git output, or workspace RPC payloads once the secure session is established.
+Gogodex now uses an authenticated end-to-end encrypted channel between the paired iPhone and the bridge running on your Mac. The transport layer still carries the WebSocket traffic, but it does not get the plaintext contents of prompts, tool calls, Codex responses, git output, or workspace RPC payloads once the secure session is established.
 
 The secure channel is built in these steps:
 
@@ -349,7 +349,7 @@ Privacy notes:
 
 - The transport layer can still see connection metadata and the plaintext secure control messages used to set up the encrypted session, including session IDs, device IDs, public keys, nonces, and handshake result codes.
 - The transport layer does not see decrypted application payloads after the secure handshake succeeds.
-- A fresh QR scan can replace the previously trusted iPhone automatically. Use `remodex reset-pairing` only when you intentionally want to wipe the remembered pairing state yourself.
+- A fresh QR scan can replace the previously trusted iPhone automatically. Use `gogodex reset-pairing` only when you intentionally want to wipe the remembered pairing state yourself.
 - On-device message history is also encrypted at rest on iPhone using a Keychain-backed AES key.
 
 ## Git Integration
@@ -382,7 +382,7 @@ The bridge also handles local workspace-scoped revert operations for the assista
 
 ## Codex Desktop App Integration
 
-Remodex works with both the Codex CLI and the Codex desktop app (`Codex.app`). Under the hood, the bridge spawns a `codex app-server` process — the same JSON-RPC interface that powers the desktop app and IDE extensions. Conversations are persisted as JSONL rollout files under `~/.codex/sessions`, so threads started from your phone show up in the desktop app too.
+Gogodex works with both the Codex CLI and the Codex desktop app (`Codex.app`). Under the hood, the bridge spawns a `codex app-server` process — the same JSON-RPC interface that powers the desktop app and IDE extensions. Conversations are persisted as JSONL rollout files under `~/.codex/sessions`, so threads started from your phone show up in the desktop app too.
 
 What is live today:
 
@@ -395,16 +395,16 @@ What is not fully live today:
 - The desktop app catches up from the persisted session files and can be nudged with the optional refresh workaround below.
 - True phone-to-desktop live sync in the `Codex.app` GUI is not supported today.
 
-To make that limitation more practical, Remodex also includes a hand-off button in the iPhone app. It lets you explicitly continue the current chat on your Mac by opening the matching thread in `Codex.app` when you are ready to switch devices.
+To make that limitation more practical, Gogodex also includes a hand-off button in the iPhone app. It lets you explicitly continue the current chat on your Mac by opening the matching thread in `Codex.app` when you are ready to switch devices.
 
-**Known limitation**: The Codex desktop app does not live-reload when an external `app-server` process writes new data to disk. Threads created or updated from your phone won't appear in the desktop app until it remounts that route. Remodex keeps desktop refresh off by default for now because the current deep-link bounce is still disruptive. You can still enable it manually if you want the old remount workaround.
+**Known limitation**: The Codex desktop app does not live-reload when an external `app-server` process writes new data to disk. Threads created or updated from your phone won't appear in the desktop app until it remounts that route. Gogodex keeps desktop refresh off by default for now because the current deep-link bounce is still disruptive. You can still enable it manually if you want the old remount workaround.
 
 ```sh
 # Enable the old deep-link refresh workaround manually
-REMODEX_REFRESH_ENABLED=true remodex up
+REMODEX_REFRESH_ENABLED=true gogodex up
 ```
 
-This triggers a debounced deep-link bounce (`codex://settings` → `codex://threads/<id>`) that forces the desktop app to remount the current thread without interrupting any running tasks. While a turn is running, Remodex also watches the persisted rollout for that thread and issues occasional throttled refreshes so long responses become visible on Mac without a full app relaunch. If the local desktop path is unavailable, the bridge self-disables desktop refresh for the rest of that run instead of retrying noisily forever.
+This triggers a debounced deep-link bounce (`codex://settings` → `codex://threads/<id>`) that forces the desktop app to remount the current thread without interrupting any running tasks. While a turn is running, Gogodex also watches the persisted rollout for that thread and issues occasional throttled refreshes so long responses become visible on Mac without a full app relaunch. If the local desktop path is unavailable, the bridge self-disables desktop refresh for the rest of that run instead of retrying noisily forever.
 
 ## Connection Resilience
 
@@ -429,7 +429,7 @@ I'm not actively accepting contributions yet. See [CONTRIBUTING.md](CONTRIBUTING
 ## FAQ
 
 **Do I need an OpenAI API key?**
-Not for Remodex itself. You need Codex CLI set up and working independently.
+Not for Gogodex itself. You need Codex CLI set up and working independently.
 
 **Does this work on Linux/Windows?**
 The core bridge client (Codex forwarding + git) works on any OS. Desktop refresh (AppleScript) is macOS-only, and the built-in daemon / trusted auto-reconnect service path is currently macOS-only too.
@@ -438,7 +438,7 @@ The core bridge client (Codex forwarding + git) works on any OS. Desktop refresh
 On macOS, the bridge can keep running in the background through `launchd`, so closing the terminal does not stop the trusted reconnect path. On other OSes, the foreground bridge stops when the terminal stops.
 
 **How do I force a fresh QR pairing?**
-Run `remodex reset-pairing`, then start the bridge again with `remodex up`. You should only need this when you intentionally want to replace the paired iPhone or wipe the remembered pairing.
+Run `gogodex reset-pairing`, then start the bridge again with `gogodex up`. You should only need this when you intentionally want to replace the paired iPhone or wipe the remembered pairing.
 
 **Can I connect to a remote Codex instance?**
 Yes — set `REMODEX_CODEX_ENDPOINT=ws://host:port` to skip spawning a local `codex app-server`.
@@ -446,7 +446,7 @@ Yes — set `REMODEX_CODEX_ENDPOINT=ws://host:port` to skip spawning a local `co
 **Why don't my phone threads show up in the Codex desktop app immediately?**
 The desktop app reads session data from disk (`~/.codex/sessions`) but doesn't live-reload when an external process writes new data. Your phone still gets the live stream; it is the desktop GUI that lags unless you explicitly enable the refresh workaround with `REMODEX_REFRESH_ENABLED=true`.
 
-**Does Remodex support true live sync between phone and `Codex.app`?**
+**Does Gogodex support true live sync between phone and `Codex.app`?**
 No. The phone session is live, but the `Codex.app` GUI is not a true live mirror of the active run. To help with that, the iPhone app includes a `Hand off to Mac app` button so you can explicitly continue the same thread on your Mac.
 
 **Can I self-host the relay?**
