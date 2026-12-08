@@ -1,3 +1,6 @@
+# Gogodex
+
+Gogodex lets you drive Codex, Claude Code, and the Antigravity CLI on your Mac from your iPhone. It is a fork of [Remodex](https://github.com/Emanuele-web04/remodex) by Emanuele Di Pietro; the CLI keeps `remodex` as an alias of `gogodex`, and the `REMODEX_*` environment variables and `~/.remodex` state directory keep their upstream names.
 
 ## Key App Features
 
@@ -29,9 +32,9 @@ If you want the public-repo distribution model explained clearly, read [SELF_HOS
 
 ## Get the App
 
-The app is live on the [App Store](https://apps.apple.com/us/app/remodex-remote-ai-coding/id6760243963).
+Gogodex is on the App Store: search for "Gogodex" on your iPhone or iPad. The upstream Remodex app is a separate product and does not pair with the `gogodex` bridge described here.
 
-Build the iOS app from source in Xcode, install your own signed build on-device, then use the in-app onboarding flow to pair by scanning the QR from `remodex up`.
+You can also build the iOS app from source in Xcode and install your own signed build on-device. Either way, use the in-app onboarding flow to pair by scanning the QR from `gogodex up`.
 
 If you scan the pairing QR with a generic camera or QR reader before installing the app, your device may treat the QR payload as plain text and open a web search instead of pairing.
 
@@ -83,7 +86,7 @@ This repo contains the local bridge, the iOS app target, and their tests:
 - **Node.js** v18+
 - **[Codex CLI](https://github.com/openai/codex)** installed and in your PATH
 - **[Codex desktop app](https://openai.com/index/codex/)** (optional — for viewing threads on your Mac)
-- **A signed Remodex iOS build** installed on your iPhone or iPad before scanning the pairing QR
+- **The Gogodex iOS app** (App Store or your own signed build) installed on your iPhone or iPad before scanning the pairing QR
 - **macOS** (for desktop refresh features — the core bridge works on any OS)
 - **Xcode 16+** (only if building the iOS app from source)
 
@@ -91,29 +94,27 @@ This repo contains the local bridge, the iOS app target, and their tests:
 
 <sub>Install from npm with `@latest` so you get the newest bridge fixes.</sub>
 
-If you plan to use the macOS menu bar companion, `remodex` must be installed globally and available in your login-shell `PATH`.
+If you plan to use the macOS menu bar companion, `gogodex` must be installed globally and available in your login-shell `PATH`.
 
 ```sh
-npm install -g remodex@latest
+npm install -g gogodex@latest
 ```
 
-To update an existing global install later:
+To update an existing global install later, run the same command again.
 
-```sh
-npm install -g remodex@latest
-```
+Do not install the `remodex` package from npm: that is the upstream bridge and it does not pair with the Gogodex app.
 
-If you only want to try Remodex, you can install it from npm and run it without cloning this repository.
+If you only want to try Gogodex, you can install it from npm and run it without cloning this repository.
 
 ## Quick Start
 
 Install the bridge, then run:
 
 ```sh
-remodex up
+gogodex up
 ```
 
-On first connect, open the Remodex app, follow the onboarding flow, then scan the QR code from inside the app.
+On first connect, open the Gogodex app, follow the onboarding flow, then scan the QR code from inside the app.
 
 After that first scan:
 
@@ -127,8 +128,8 @@ For now, the daemon-backed trusted reconnect path is macOS-only. If you self-hos
 ## Run Locally
 
 ```sh
-git clone https://github.com/Emanuele-web04/remodex.git
-cd remodex
+git clone https://github.com/tonywei49/gogodex-ios.git
+cd gogodex-ios
 ./run-local-remodex.sh
 ```
 
