@@ -32,7 +32,7 @@ If you want the public-repo distribution model explained clearly, read [SELF_HOS
 
 ## Get the App
 
-Gogodex is on the App Store: search for "Gogodex" on your iPhone or iPad. The upstream Remodex app is a separate product and does not pair with the `gogodex` bridge described here.
+Gogodex is live on the [App Store](https://apps.apple.com/tw/app/gogodex/id6768920205). The upstream Remodex app is a separate product and does not pair with the `gogodex` bridge described here.
 
 You can also build the iOS app from source in Xcode and install your own signed build on-device. Either way, use the in-app onboarding flow to pair by scanning the QR from `gogodex up`.
 
